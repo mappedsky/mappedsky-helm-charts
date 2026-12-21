@@ -18,7 +18,7 @@ Neo4j URI:
 
 {{- if not .Values.seizu.reportStore.sqlDatabaseUrl }}
 
-WARNING: seizu.reportStore.sqlDatabaseUrl is empty. Seizu 5 stores every
+WARNING: seizu.reportStore.sqlDatabaseUrl is empty. Seizu stores every
 application record in PostgreSQL and has no other backend. Set it (and
 secrets.data.sqlDatabaseUser / sqlDatabasePassword) before serving traffic.
 {{- end }}
@@ -33,7 +33,7 @@ seizu.auth.oidcClientId for the browser flow. Nobody can sign in as configured.
 {{- if .Values.secrets.create }}
 {{- $missing := list }}
 {{- if not .Values.secrets.data.reportQuerySigningSecret }}{{ $missing = append $missing "reportQuerySigningSecret  (openssl rand -hex 64)" }}{{ end }}
-{{- if not .Values.secrets.data.sessionTokenEncryptionKey }}{{ $missing = append $missing "sessionTokenEncryptionKey (openssl rand -base64 32)" }}{{ end }}
+{{- if not (or .Values.secrets.data.sessionTokenEncryptionKey .Values.seizu.encryption.sessionTokenKmsKeyId) }}{{ $missing = append $missing "sessionTokenEncryptionKey (openssl rand -base64 32)" }}{{ end }}
 {{- if $missing }}
 
 WARNING: authentication is required but these secrets are empty. Seizu reads
@@ -49,6 +49,12 @@ them:
 WARNING: seizu.auth.developmentOnlyRequireAuth=false disables authentication
 entirely. Every request is served as {{ .Values.seizu.auth.developmentOnlyAuthUserEmail }}.
 Use this only in development.
+{{- end }}
+
+{{- if and .Values.seizu.graphSync.enabled (not .Values.temporalWorker.enabled) }}
+
+WARNING: seizu.graphSync.enabled=true with temporalWorker.enabled=false. Syncing
+runs on a Temporal Schedule, so nothing is copied into the graph without a worker.
 {{- end }}
 
 {{- if .Values.seizu.chat.enabled }}

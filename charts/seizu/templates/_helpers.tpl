@@ -74,6 +74,13 @@ Secret name.
 {{- end -}}
 
 {{/*
+Temporal worker Secret name.
+*/}}
+{{- define "seizu.temporalWorkerSecretName" -}}
+{{- default (printf "%s-temporal-worker-secret" (include "seizu.fullname" .) | trunc 63 | trimSuffix "-") .Values.temporalWorker.secrets.existingSecret -}}
+{{- end -}}
+
+{{/*
 Image reference.
 */}}
 {{- define "seizu.image" -}}
@@ -85,7 +92,7 @@ Image reference.
 Cartography worker image reference.
 */}}
 {{- define "seizu.cartographyWorkerImage" -}}
-{{- $tag := default .Chart.AppVersion .Values.cartographyWorker.image.tag -}}
+{{- $tag := required "cartographyWorker.image.tag is required: the worker is versioned by cartography release, not by Seizu's" .Values.cartographyWorker.image.tag -}}
 {{- printf "%s:%s" .Values.cartographyWorker.image.repository $tag -}}
 {{- end -}}
 

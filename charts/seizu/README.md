@@ -2,7 +2,7 @@
 
 This chart deploys [Seizu](https://github.com/mappedsky/seizu), a React and Python frontend for Neo4j security graph data.
 
-Chart `0.8.0` tracks Seizu `5.5.0`.
+Chart `0.9.0` tracks Seizu `6.0.0`.
 
 ## Install
 
@@ -19,13 +19,13 @@ helm install seizu ./charts/seizu \
 Seizu needs these external dependencies:
 
 - A reachable Neo4j database. This chart does not deploy Neo4j.
-- **PostgreSQL.** Seizu 5 stores every application record there and has no other backend. Set `seizu.reportStore.sqlDatabaseUrl` without credentials, and supply `secrets.data.sqlDatabaseUser` / `secrets.data.sqlDatabasePassword`. A second database for LangGraph chat checkpoints (`seizu.chat.checkpoint.databaseUrl`) is recommended whenever chat is enabled, so its migrations, retention and backups stay independent.
+- **PostgreSQL.** Seizu stores every application record there and has no other backend. Set `seizu.reportStore.sqlDatabaseUrl` without credentials, and supply `secrets.data.sqlDatabaseUser` / `secrets.data.sqlDatabasePassword`. A second database for LangGraph chat checkpoints (`seizu.chat.checkpoint.databaseUrl`) is recommended whenever chat is enabled, so its migrations, retention and backups stay independent.
 - **A Temporal server**, for anything beyond a read-only web deployment. This chart does not deploy Temporal; point `seizu.temporal.address` at one and set `temporalWorker.enabled=true`.
 
 **Authentication is required by default** (`seizu.auth.developmentOnlyRequireAuth: true`, matching Seizu's own default). A working install therefore also needs:
 
 - A login path: `seizu.auth.jwksUrl` for bearer-JWT clients, and/or `seizu.auth.oidcAuthority` + `seizu.auth.oidcClientId` (+ `secrets.data.oidcClientSecret`) for the browser flow.
-- `secrets.data.reportQuerySigningSecret` (`openssl rand -hex 64`) and `secrets.data.sessionTokenEncryptionKey` (`openssl rand -base64 32`). Seizu reads both lazily, so a pod missing them starts healthy and fails on the first request that needs them — the chart's install notes warn when they are empty.
+- `secrets.data.reportQuerySigningSecret` (`openssl rand -hex 64`) and `secrets.data.sessionTokenEncryptionKey` (`openssl rand -base64 32`), or `seizu.encryption.sessionTokenKmsKeyId` in place of the second. Seizu reads both lazily, so a pod missing them starts healthy and fails on the first request that needs them — the chart's install notes warn when they are empty.
 
 Despite its name, `developmentOnlyRequireAuth` is the production setting: the `developmentOnly` prefix means only a development deployment should turn it *off*. Setting it `false` disables authentication entirely and serves every request as `seizu.auth.developmentOnlyAuthUserEmail`.
 
@@ -57,6 +57,48 @@ Values that are strings to Seizu stay quoted in `values.yaml`
 (`seizu.remediation.ghVersion`, `seizu.sandbox.agent.credentialProxyMaxBudget`),
 and a secret whose value begins with a YAML indicator character (`*`, `&`, `!`,
 `%`, `@`, `` ` ``) must be quoted like any other YAML scalar.
+
+## Upgrading to Seizu 6.0.0
+
+This chart goes from Seizu 5.5.0 to 6.0.0, so read Seizu's [upgrade guide](https://github.com/mappedsky/seizu/blob/v6.0.0/docs/root/install/upgrading.md) for 5.6.0, 5.7.0 and 6.0.0. Seizu applies eight additive PostgreSQL migrations (`0015` to `0022`) at startup.
+
+### What to change in your values file
+
+- **`cartographyWorker.image`:** remove `repository`, or set it to `ghcr.io/mappedsky/seizu-cartography-worker`. The old `seizu-cartography` image is no longer published and does not work correctly with Seizu 6. Also remove a `tag` that names a Seizu version. The tag is now a cartography version (default `0.146.0`) and no longer follows the chart's app version.
+- **`cartographyWorker.command`:** remove it if it names `cartography_sync.worker`.
+- **Cartography service addresses:** if a workflow sets a module's address, such as a self-hosted GitLab's URL, set it in `cartographyWorker.config` instead (`gitlab_url` becomes `CARTOGRAPHY_GITLAB_URL`). Then remove that module's run from the workflow and add it again without the address.
+- **CVE remediation on E2B cloud:** build the agent template and set `seizu.sandbox.agent.e2bTemplate`. Runs are refused without it. The credential proxy needs its own template too.
+- **`command` or `args`:** if yours names a gunicorn worker class, change `uvicorn.workers.UvicornWorker` to `uvicorn_worker.UvicornWorker`.
+
+| Removed | Replacement |
+|---|---|
+| `seizu.sandbox.agent.template` | `seizu.sandbox.agent.e2bTemplate`. An empty value no longer picks an official template. |
+| `seizu.sandbox.agent.credentialProxyTemplate` | `seizu.sandbox.agent.credentialProxyE2bTemplate` |
+| `seizu.sandbox.agent.credentialProxyRequirementsFile` | None. The proxy's requirements are built into its template. |
+
+If you set `SANDBOX_AGENT_TEMPLATE`, `SANDBOX_AGENT_CREDENTIAL_PROXY_TEMPLATE` or `SANDBOX_AGENT_CREDENTIAL_PROXY_REQUIREMENTS_FILE` through `extraEnv`, remove them: remediation runs are refused while any is set.
+
+### What behaves differently
+
+- **CVE data:** findings from different sources now share one `CVE` node, so your own queries that reach a repository from `CVE` need changing. The upgrade guide shows how.
+- **CVE remediation follows up its pull requests.** With `secrets.data.remediationGithubToken` set, Seizu fixes CI, rebases, resolves conflicts, and closes pull requests it no longer needs. Set `seizu.remediation.reconcileIntervalSeconds: 0` to turn this off.
+- **`graph__query` rejects large cartesian products.** Set `seizu.mcp.graphQuery.cartesianProducts` to `allow` to keep running them.
+- **The query console can write queries from a question** where chat is enabled. Each question is a model call. Set `seizu.queryGeneration.enabled: false` to turn it off.
+- **Every HTTP request is now logged** as a JSON record on stdout, so check your log volume.
+
+### New values
+
+| Value | For |
+|---|---|
+| `seizu.encryption.*` | AWS KMS in place of the local encryption keys |
+| `secrets.data.delegatedTokenEncryptionKeys`, `seizu.mcp.external.oauthRedirectUri`, `seizu.mcp.external.caFile` | External MCP servers that each user connects to (`auth_mode: user_oauth`) |
+| `seizu.neo4j.engine` | ArcadeDB in place of Neo4j |
+| `seizu.graphSync.*`, `temporalWorker.secrets.*` | Copying Seizu's own metadata into the graph |
+| `seizu.sandbox.provider`, `seizu.sandbox.bedrock.*`, `seizu.sandbox.agent.bedrock.*` | Sandboxes on Amazon Bedrock AgentCore |
+| `seizu.search.*`, `seizu.neo4j.livenessCheckTimeout` | Search and connection limits |
+| `temporalWorker.serviceAccountName`, `cartographyWorker.serviceAccountName` | Separate cloud permissions for each pod |
+
+All pods share the chart's service account unless you set the last two. If you attach KMS or Bedrock permissions to it, give the cartography worker its own, so that pod does not receive them.
 
 ## Upgrading to Seizu 5.x
 
@@ -146,7 +188,7 @@ helm upgrade --install seizu ./charts/seizu \
 
 `temporalWorker` runs `python -m reporting.temporal_worker` and owns interactive chat turns, distributed plan steps, scheduled chats, configurable workflows, code-defined activities (`cve_repo_report`, `cve_dependency_remediation`, `cartography_sync`) and the chat session reaper. Configure the connection through `seizu.temporal.*` and allowlist code-defined activity types with `seizu.temporal.enabledWorkflows`.
 
-The CVE dependency remediation workflow additionally needs `secrets.data.remediationGithubToken`, a sandbox provider (`secrets.data.sandboxApiKey` for E2B, or `seizu.sandbox.domain` for self-hosted), and a coding-agent credential (`seizu.sandbox.agent.apiKeyCommand` recommended, or `secrets.data.sandboxAgentApiKey`); tune it via `seizu.remediation.*`.
+The CVE dependency remediation workflow additionally needs `secrets.data.remediationGithubToken`, a sandbox provider (`secrets.data.sandboxApiKey` and `seizu.sandbox.agent.e2bTemplate` for E2B cloud, `seizu.sandbox.domain` for self-hosted, or `seizu.sandbox.agent.bedrock.*` for Amazon Bedrock), and a coding-agent credential (`seizu.sandbox.agent.apiKeyCommand` recommended, or `secrets.data.sandboxAgentApiKey`); tune it via `seizu.remediation.*`.
 
 ## Configurable workflows
 
@@ -172,6 +214,12 @@ secrets:
     MCP_EXTERNAL_PROXY_TOKEN: <token>
 ```
 
+Proxies with `auth_mode: user_oauth` let each user connect their own account. They need `seizu.mcp.external.oauthRedirectUri`, and an encryption key for the stored grants: `secrets.data.delegatedTokenEncryptionKeys`, or `seizu.encryption.delegatedTokenKmsKeyId` for AWS KMS.
+
+## Graph sync
+
+`seizu.graphSync.enabled=true` lets admins copy metadata of Seizu's own records into the graph; each dataset stays off until an admin enables it. Graph sync needs `temporalWorker` and write access to Neo4j. Give it its own Neo4j user in `temporalWorker.secrets.data.graphSyncNeo4jUser` and `graphSyncNeo4jPassword`, which only the Temporal worker receives, so `secrets.data.neo4jUser`, which runs users' queries, can stay read-only.
+
 ## Tracing
 
 `seizu.telemetry.otlpEndpoint` turns on OTLP spans covering the turn, its dispatch batches, each plan step and every model call — the one view spanning the web service, the turn activity and the step activities it fans out to. Collector credentials go in `secrets.data.telemetryOtlpHeaders`. `seizu.telemetry.recordContent` is off by default and records model results plus tool input/output when enabled. Prompts and rendered skill bodies need the separate `seizu.telemetry.recordPrompts` opt-in; `contentMaxChars` caps every content-bearing span attribute.
@@ -187,18 +235,21 @@ helm upgrade --install seizu ./charts/seizu \
   --set-string cartographyWorker.secrets.data.CARTOGRAPHY_NIST_NVD_TOKEN=<key>
 ```
 
-The dedicated worker defaults to `ghcr.io/mappedsky/seizu-cartography:5.5.0`. It contains Cartography 0.139.0 and the thin Temporal activity worker, and does not receive the main Seizu Secret.
+The dedicated worker defaults to `ghcr.io/mappedsky/seizu-cartography-worker:0.146.0`. It is versioned by cartography release rather than with Seizu, contains cartography and a thin Temporal activity worker, and does not receive the main Seizu Secret. It refuses runs from a Seizu whose cartography plugin it does not list as compatible, so upgrade the worker before or with Seizu.
 
 - `seizu.cartography.*` configures the task queue, module allowlist, module timeout/wait, and retry count used by the web and Temporal workers.
 - `cartographyWorker.neo4jUri` defaults to `seizu.neo4j.uri`. Neo4j credentials belong in `cartographyWorker.secrets.data.CARTOGRAPHY_NEO4J_USER` and `CARTOGRAPHY_NEO4J_PASSWORD`.
-- `cartographyWorker.config` lists supported non-secret worker variables using their exact environment names, including SDK profiles/paths, StatsD, `LOG_LEVEL`, and `CARTOGRAPHY_BIN`. File-valued options can be mounted at the fixed image paths with `cartographyWorker.extraVolumes` and `extraVolumeMounts`.
-- `cartographyWorker.secrets.data` lists every Cartography 0.139.0 credential variable Seizu accepts. For an externally managed Secret, set `cartographyWorker.secrets.create=false` and `cartographyWorker.secrets.existingSecret`; its keys must use the listed `CARTOGRAPHY_*` names.
+- `cartographyWorker.config` lists supported non-secret worker variables using their exact environment names, including service addresses, SDK profiles/paths, StatsD, `LOG_LEVEL`, and `CARTOGRAPHY_BIN`. A module's address is only ever set here, never in a workflow, because cartography sends that module's credentials to it. File-valued options can be mounted at the fixed image paths with `cartographyWorker.extraVolumes` and `extraVolumeMounts`.
+- `cartographyWorker.secrets.data` lists every credential variable the cartography 0.146.0 worker reads. For an externally managed Secret, set `cartographyWorker.secrets.create=false` and `cartographyWorker.secrets.existingSecret`; its keys must use the listed `CARTOGRAPHY_*` names.
+- `cartographyWorker.serviceAccountName` names an existing service account for this pod alone. By default all pods share the chart's, so set it if that one carries cloud permissions meant for Seizu.
 - `seizu.cartography.enabledModules` is empty by default, allowing all registered modules. Set it to a reviewed list to enforce the same allowlist in the UI, dispatcher, and credential-bearing worker.
 
-The registry supports all Cartography 0.139.0 intelligence modules: `airbyte`, `aibom`, `anthropic`, `aws`, `azure`, `bigfix`, `circleci`, `cloudflare`, `crowdstrike`, `cve`, `cve_metadata`, `databricks`, `digitalocean`, `docker_scout`, `duo`, `gcp`, `github`, `gitlab`, `googleworkspace`, `gsuite`, `jamf`, `jumpcloud`, `kandji`, `keycloak`, `kubernetes`, `lastpass`, `microsoft`, `oci`, `okta`, `ontology`, `openai`, `pagerduty`, `salesforce`, `scaleway`, `semgrep`, `sentry`, `sentinelone`, `slack`, `snipeit`, `socketdev`, `spacelift`, `subimage`, `syft`, `tailscale`, `tenable`, `trivy`, `ubuntu`, `vercel`, `workday`, and `workos`, plus `create-indexes` and `analysis`.
+The registry supports these cartography 0.146.0 modules: `aibom`, `airbyte`, `anthropic`, `aws`, `azure`, `baseten`, `bbot`, `bigfix`, `bitbucket`, `circleci`, `cloudflare`, `crowdstrike`, `cve`, `cve_metadata`, `databricks`, `datadog`, `devin`, `digitalocean`, `docker_scout`, `duo`, `fireworks`, `fivetran`, `gcp`, `github`, `gitlab`, `googleworkspace`, `gsuite`, `hex`, `huntress`, `jamf`, `jira`, `jumpcloud`, `kandji`, `keycloak`, `kubernetes`, `langsmith`, `lastpass`, `microsoft`, `miradore`, `modal`, `neon`, `netlify`, `notion`, `oci`, `oci_registry`, `okta`, `onepassword`, `ontology`, `openai`, `opsgenie`, `orca`, `pagerduty`, `pylon`, `railway`, `salesforce`, `scaleway`, `semgrep`, `sentinelone`, `sentra`, `sentry`, `slack`, `snipeit`, `snowflake`, `socketdev`, `spacelift`, `subimage`, `supabase`, `sweet`, `syft`, `tailscale`, `tenable`, `trivy`, `trufflehog`, `ubuntu`, `vercel`, `wiz`, `workday`, `workos`, `zendesk`, `zitadel`, `zizmor`, and `zoom`, plus `create-indexes` and `analysis`. The [plugin's module list](https://github.com/mappedsky/seizu-cartography-worker-plugin/blob/v0.146.0/docs/modules.md) says which variables each one reads.
 
 ## Sandbox delegation
 
 `seizu.sandbox.enabled=true` enables the `sandbox__delegate` chat tool for isolated code execution. Sandboxes are network-isolated by default (`seizu.sandbox.allowInternet=false`).
+
+`seizu.sandbox.provider` is `e2b` (E2B cloud, or a self-hosted service at `seizu.sandbox.domain`) or `bedrock` (Amazon Bedrock AgentCore Runtime, configured by `seizu.sandbox.bedrock.*`). On Bedrock the pods need AWS credentials; see [the sandbox guide](https://mappedsky.github.io/seizu/install/sandbox.html).
 
 `seizu.sandbox.sessionPersist` (on by default) suspends a thread's sandbox between turns — keeping full VM state, memory included — so a follow-up turn reads files earlier turns wrote. Set `seizu.deploymentId` whenever the sandbox credentials are shared with another Seizu installation: it is the only ownership claim the reaper acts on.
