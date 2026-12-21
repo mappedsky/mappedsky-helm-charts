@@ -127,9 +127,15 @@ container crashloops. (Values passed with --set arrive as int64 and were never
 affected, which is why this only ever bit values-file users.) Integral numbers
 are therefore formatted as plain integers; genuine fractions and all other
 types render unchanged.
+
+A float64 holds integers exactly only up to 2^53. A larger one has already lost
+digits, so it fails the render rather than reaching Seizu changed.
 */}}
 {{- define "seizu.envValue" -}}
 {{- if kindIs "float64" . -}}
+{{- if ge . 9007199254740992.0 -}}
+{{- fail (printf "the unquoted number %.0f is too large for YAML to hold exactly: put the value in quotes" .) -}}
+{{- end -}}
 {{- if eq . (floor .) -}}
 {{- printf "%.0f" . | quote -}}
 {{- else -}}
@@ -140,5 +146,20 @@ types render unchanged.
 {{- end -}}
 {{- else -}}
 {{- . | quote -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fail unless a credential is a string. Takes a dict of value path to value.
+
+YAML reads an unquoted 0123 or 1e5 as a number and an unquoted no as false, and
+what was typed cannot be recovered from the result, so ask for quotes instead of
+storing the wrong credential. An empty or unset value passes.
+*/}}
+{{- define "seizu.requireString" -}}
+{{- range $path, $value := . -}}
+{{- if not (or (kindIs "string" $value) (kindIs "invalid" $value)) -}}
+{{- fail (printf "%s must be text: put the value in quotes, or use --set-string" $path) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}

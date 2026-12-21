@@ -35,8 +35,8 @@ Despite its name, `developmentOnlyRequireAuth` is the production setting: the `d
 
 Seizu reads every setting through `int_env()` / `float_env()` / `str_env()`, so a
 value that YAML mangles becomes a crashloop or a silent misconfiguration rather
-than a Helm error. Two cases have bitten this chart, and both are now handled in
-the templates rather than by quoting defaults:
+than a Helm error. These cases are handled in the templates rather than by
+quoting defaults:
 
 - **Large numbers.** Helm parses unquoted YAML numbers in a values file as
   float64, and Go renders anything at or above 1e6 in scientific notation, so
@@ -48,6 +48,16 @@ the templates rather than by quoting defaults:
 - **`OFF` is a YAML boolean.** `seizu.neo4j.notificationsMinSeverity: OFF` parses
   as `false` under YAML 1.1. The template maps the boolean back to the literal,
   so `OFF`, `"OFF"` and `off` all reach Seizu as `OFF`.
+- **Blank values.** `kmsRegion:` with nothing after it is null. The ConfigMap
+  leaves that setting out, so Seizu's own default applies.
+- **Digits that are not a number.** YAML reads an unquoted `012345670123` as
+  octal and rounds a very long number, and what was typed cannot be recovered.
+  **Quote every credential and account ID**, and use `--set-string` on the
+  command line. The render fails for a number too large to hold exactly, for
+  `seizu.sandbox.bedrock.s3.bucketOwner` unless it has 12 digits, and for the
+  credentials added in chart 0.9.0 (`delegatedTokenEncryptionKeys`,
+  `encryptionKms*`, `graphSyncNeo4j*`) unless they are text. Older credentials
+  are not checked.
 
 **When adding a setting to `templates/configmap.yaml`, render it with
 `{{ include "seizu.envValue" .Values.… }}` rather than `| quote`.** `join` and
