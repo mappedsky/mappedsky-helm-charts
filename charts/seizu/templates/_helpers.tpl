@@ -150,16 +150,17 @@ digits, so it fails the render rather than reaching Seizu changed.
 {{- end -}}
 
 {{/*
-Fail unless a credential is a string. Takes a dict of value path to value.
+Fail unless every credential in a map is a string. Takes a dict of the map's
+"path" in the values and its "values".
 
 YAML reads an unquoted 0123 or 1e5 as a number and an unquoted no as false, and
 what was typed cannot be recovered from the result, so ask for quotes instead of
 storing the wrong credential. An empty or unset value passes.
 */}}
 {{- define "seizu.requireString" -}}
-{{- range $path, $value := . -}}
+{{- range $name, $value := .values -}}
 {{- if not (or (kindIs "string" $value) (kindIs "invalid" $value)) -}}
-{{- fail (printf "%s must be text: put the value in quotes, or use --set-string" $path) -}}
+{{- fail (printf "%s.%s must be text: put the value in quotes, or use --set-string" $.path $name) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

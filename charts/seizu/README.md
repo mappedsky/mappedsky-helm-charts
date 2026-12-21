@@ -53,11 +53,10 @@ quoting defaults:
 - **Digits that are not a number.** YAML reads an unquoted `012345670123` as
   octal and rounds a very long number, and what was typed cannot be recovered.
   **Quote every credential and account ID**, and use `--set-string` on the
-  command line. The render fails for a number too large to hold exactly, for
-  `seizu.sandbox.bedrock.s3.bucketOwner` unless it has 12 digits, and for the
-  credentials added in chart 0.9.0 (`delegatedTokenEncryptionKeys`,
-  `encryptionKms*`, `graphSyncNeo4j*`) unless they are text. Older credentials
-  are not checked.
+  command line. The render fails for any credential that is not text, for
+  `seizu.sandbox.bedrock.s3.bucketOwner` unless it has 12 digits, and for a
+  number too large to hold exactly. Credentials in a Secret you manage
+  (`secrets.existingSecret`) never pass through YAML values.
 
 **When adding a setting to `templates/configmap.yaml`, render it with
 `{{ include "seizu.envValue" .Values.… }}` rather than `| quote`.** `join` and
@@ -78,6 +77,7 @@ This chart goes from Seizu 5.5.0 to 6.0.0, so read Seizu's [upgrade guide](https
 - **`cartographyWorker.command`:** remove it if it names `cartography_sync.worker`.
 - **Cartography service addresses:** if a workflow sets a module's address, such as a self-hosted GitLab's URL, set it in `cartographyWorker.config` instead (`gitlab_url` becomes `CARTOGRAPHY_GITLAB_URL`). Then remove that module's run from the workflow and add it again without the address.
 - **CVE remediation on E2B cloud:** build the agent template and set `seizu.sandbox.agent.e2bTemplate`. Runs are refused without it. The credential proxy needs its own template too.
+- **Unquoted credentials:** put quotes around any credential that is all digits, or that YAML reads as something other than text. The render now fails for one, naming the value, in `secrets.data`, `secrets.extraData` and `cartographyWorker.secrets.data`.
 - **`command` or `args`:** if yours names a gunicorn worker class, change `uvicorn.workers.UvicornWorker` to `uvicorn_worker.UvicornWorker`.
 
 | Removed | Replacement |
