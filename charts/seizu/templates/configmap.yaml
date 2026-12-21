@@ -1,10 +1,6 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "seizu.configMapName" . }}
-  labels:
-    {{- include "seizu.labels" . | nindent 4 }}
-data:
+{{- /* A value left blank in a values file is null. Its line is dropped below, so
+       Seizu's own default applies: an empty string would fail int_env(). */}}
+{{- define "seizu.configData" }}
   DEBUG: {{ include "seizu.envValue" .Values.seizu.debug }}
   HOST: {{ include "seizu.envValue" .Values.seizu.host }}
   PORT: {{ include "seizu.envValue" .Values.seizu.port }}
@@ -58,6 +54,15 @@ data:
   SESSION_COOKIE_MAX_AGE_SECONDS: {{ include "seizu.envValue" .Values.seizu.auth.sessionCookieMaxAgeSeconds }}
   OIDC_REVOKE_REFRESH_TOKEN_ON_LOGOUT: {{ include "seizu.envValue" .Values.seizu.auth.oidcRevokeRefreshTokenOnLogout }}
   OIDC_REFRESH_TOKEN_FALLBACK_TTL_SECONDS: {{ include "seizu.envValue" .Values.seizu.auth.oidcRefreshTokenFallbackTtlSeconds }}
+  SESSION_TOKEN_KMS_KEY_ID: {{ include "seizu.envValue" .Values.seizu.encryption.sessionTokenKmsKeyId }}
+  DELEGATED_TOKEN_KMS_KEY_ID: {{ include "seizu.envValue" .Values.seizu.encryption.delegatedTokenKmsKeyId }}
+  DELEGATED_TOKEN_KMS_CACHE_SECONDS: {{ include "seizu.envValue" .Values.seizu.encryption.delegatedTokenKmsCacheSeconds }}
+  DELEGATED_TOKEN_KMS_CACHE_MAX_ENTRIES: {{ include "seizu.envValue" .Values.seizu.encryption.delegatedTokenKmsCacheMaxEntries }}
+  ENCRYPTION_KMS_REGION: {{ include "seizu.envValue" .Values.seizu.encryption.kmsRegion }}
+  ENCRYPTION_KMS_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.encryption.kmsTimeoutSeconds }}
+  ENCRYPTION_KMS_ENDPOINT_URL: {{ include "seizu.envValue" .Values.seizu.encryption.kmsEndpointUrl }}
+  ENCRYPTION_KMS_CA_BUNDLE: {{ include "seizu.envValue" .Values.seizu.encryption.kmsCaBundle }}
+  GRAPH_DB_ENGINE: {{ include "seizu.envValue" .Values.seizu.neo4j.engine }}
   NEO4J_URI: {{ include "seizu.envValue" .Values.seizu.neo4j.uri }}
   {{- /* OFF is a documented severity, but YAML 1.1 parses it as a boolean, so
          an operator writing the documented value unquoted would otherwise send
@@ -67,9 +72,24 @@ data:
   NEO4J_NOTIFICATIONS_MIN_SEVERITY: {{ include "seizu.envValue" $severity }}
   NEO4J_MAX_CONNECTION_LIFETIME: {{ include "seizu.envValue" .Values.seizu.neo4j.maxConnectionLifetime }}
   NEO4J_CONNECTION_TIMEOUT: {{ include "seizu.envValue" .Values.seizu.neo4j.connectionTimeout }}
+  NEO4J_LIVENESS_CHECK_TIMEOUT: {{ include "seizu.envValue" .Values.seizu.neo4j.livenessCheckTimeout }}
   NEO4J_QUERY_TIMEOUT: {{ include "seizu.envValue" .Values.seizu.neo4j.queryTimeout }}
   GRAPH_SCHEMA_CACHE_TTL_SECONDS: {{ include "seizu.envValue" .Values.seizu.neo4j.schemaCacheTtlSeconds }}
   QUERY_VALIDATOR_ALLOWED_PROCEDURES: {{ join "," .Values.seizu.queryValidator.allowedProcedures | quote }}
+  QUERY_GENERATION_ENABLED: {{ include "seizu.envValue" .Values.seizu.queryGeneration.enabled }}
+  QUERY_GENERATION_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.queryGeneration.timeoutSeconds }}
+  QUERY_GENERATION_MODEL: {{ include "seizu.envValue" .Values.seizu.queryGeneration.model }}
+  QUERY_GENERATION_REASONING_EFFORT: {{ include "seizu.envValue" .Values.seizu.queryGeneration.reasoningEffort }}
+  REPORT_SEARCH_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.search.reportTimeoutSeconds }}
+  SEARCH_SUGGEST_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.search.suggestTimeoutSeconds }}
+  GRAPH_SYNC_ENABLED: {{ include "seizu.envValue" .Values.seizu.graphSync.enabled }}
+  GRAPH_SYNC_INTERVAL_SECONDS: {{ include "seizu.envValue" .Values.seizu.graphSync.intervalSeconds }}
+  GRAPH_SYNC_BATCH_SIZE: {{ include "seizu.envValue" .Values.seizu.graphSync.batchSize }}
+  GRAPH_SYNC_RECONCILE_INTERVAL_SECONDS: {{ include "seizu.envValue" .Values.seizu.graphSync.reconcileIntervalSeconds }}
+  GRAPH_SYNC_MAX_ATTEMPTS: {{ include "seizu.envValue" .Values.seizu.graphSync.maxAttempts }}
+  GRAPH_SYNC_MANAGE_SCHEMA: {{ include "seizu.envValue" .Values.seizu.graphSync.manageSchema }}
+  GRAPH_SYNC_NEO4J_URI: {{ include "seizu.envValue" .Values.seizu.graphSync.neo4j.uri }}
+  GRAPH_SYNC_NEO4J_NO_AUTH: {{ include "seizu.envValue" .Values.seizu.graphSync.neo4j.noAuth }}
   SQL_DATABASE_URL: {{ include "seizu.envValue" .Values.seizu.reportStore.sqlDatabaseUrl }}
   RBAC_ROLE_CLAIM: {{ include "seizu.envValue" .Values.seizu.rbac.roleClaim }}
   RBAC_DEFAULT_ROLE: {{ include "seizu.envValue" .Values.seizu.rbac.defaultRole }}
@@ -94,9 +114,14 @@ data:
   MCP_TOOL_RESULT_MAX_BYTES: {{ include "seizu.envValue" .Values.seizu.mcp.toolResultMaxBytes }}
   MCP_GRAPH_QUERY_REJECT_UNINDEXED: {{ include "seizu.envValue" .Values.seizu.mcp.graphQuery.rejectUnindexed }}
   MCP_GRAPH_QUERY_UNINDEXED_MAX_ESTIMATED_ROWS: {{ include "seizu.envValue" .Values.seizu.mcp.graphQuery.unindexedMaxEstimatedRows }}
+  MCP_GRAPH_QUERY_CARTESIAN_PRODUCTS: {{ include "seizu.envValue" .Values.seizu.mcp.graphQuery.cartesianProducts }}
+  MCP_GRAPH_QUERY_INFER_INDEX_LOOKUPS: {{ include "seizu.envValue" .Values.seizu.mcp.graphQuery.inferIndexLookups }}
+  MCP_GRAPH_QUERY_LIMIT_BOUNDS_SCANS: {{ include "seizu.envValue" .Values.seizu.mcp.graphQuery.limitBoundsScans }}
   MCP_EXTERNAL_ENABLED: {{ include "seizu.envValue" .Values.seizu.mcp.external.enabled }}
   MCP_EXTERNAL_ELICITATION_ENABLED: {{ include "seizu.envValue" .Values.seizu.mcp.external.elicitationEnabled }}
   MCP_EXTERNAL_PROXIES: {{ toJson .Values.seizu.mcp.external.proxies | quote }}
+  MCP_EXTERNAL_OAUTH_REDIRECT_URI: {{ include "seizu.envValue" .Values.seizu.mcp.external.oauthRedirectUri }}
+  MCP_EXTERNAL_CA_FILE: {{ include "seizu.envValue" .Values.seizu.mcp.external.caFile }}
   MCP_EXTERNAL_PLUGIN_URL_MATCH_MODE: {{ include "seizu.envValue" .Values.seizu.mcp.external.pluginUrlMatchMode }}
   MCP_EXTERNAL_DISCOVERY_TTL_SECONDS: {{ include "seizu.envValue" .Values.seizu.mcp.external.discoveryTtlSeconds }}
   MCP_EXTERNAL_CONFIRMATION_REQUIRED_TOOLS: {{ join "," .Values.seizu.mcp.external.confirmationRequiredTools | quote }}
@@ -220,6 +245,7 @@ data:
   CARTOGRAPHY_MODULE_WAIT_SECONDS: {{ include "seizu.envValue" .Values.seizu.cartography.moduleWaitSeconds }}
   CARTOGRAPHY_SYNC_RETRY_ATTEMPTS: {{ include "seizu.envValue" .Values.seizu.cartography.syncRetryAttempts }}
   SANDBOX_ENABLED: {{ include "seizu.envValue" .Values.seizu.sandbox.enabled }}
+  SANDBOX_PROVIDER: {{ include "seizu.envValue" .Values.seizu.sandbox.provider }}
   SANDBOX_DOMAIN: {{ include "seizu.envValue" .Values.seizu.sandbox.domain }}
   SANDBOX_ALLOW_INTERNET: {{ include "seizu.envValue" .Values.seizu.sandbox.allowInternet }}
   SANDBOX_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.sandbox.timeoutSeconds }}
@@ -236,20 +262,53 @@ data:
   SANDBOX_FILE_RESULT_MAX_ROWS: {{ include "seizu.envValue" .Values.seizu.sandbox.fileResultMaxRows }}
   SANDBOX_FILE_RESULT_MAX_BYTES: {{ include "seizu.envValue" .Values.seizu.sandbox.fileResultMaxBytes }}
   SANDBOX_LLM_MODEL: {{ include "seizu.envValue" .Values.seizu.sandbox.llmModel }}
+  SANDBOX_BEDROCK_REGION: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.region }}
+  SANDBOX_BEDROCK_MANAGE_RUNTIME: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.manageRuntime }}
+  SANDBOX_BEDROCK_IMAGE: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.image }}
+  SANDBOX_BEDROCK_ROLE_ARN: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.roleArn }}
+  SANDBOX_BEDROCK_SUBNETS: {{ join "," .Values.seizu.sandbox.bedrock.subnets | quote }}
+  SANDBOX_BEDROCK_SECURITY_GROUPS: {{ join "," .Values.seizu.sandbox.bedrock.securityGroups | quote }}
+  SANDBOX_BEDROCK_RUNTIME_NAME: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.runtimeName }}
+  SANDBOX_BEDROCK_RUNTIME_ARN: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.runtimeArn }}
+  SANDBOX_BEDROCK_QUALIFIER: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.qualifier }}
+  SANDBOX_BEDROCK_STORAGE: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.storage }}
+  SANDBOX_BEDROCK_S3_BUCKET: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.s3.bucket }}
+  SANDBOX_BEDROCK_S3_PREFIX: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.s3.prefix }}
+  {{- with .Values.seizu.sandbox.bedrock.s3.bucketOwner }}
+  {{- if not (regexMatch "^[0-9]{12}$" (include "seizu.envValue" . | trimAll "\"")) }}
+  {{- fail "seizu.sandbox.bedrock.s3.bucketOwner must be a 12-digit AWS account ID in quotes" }}
+  {{- end }}
+  {{- end }}
+  SANDBOX_BEDROCK_S3_BUCKET_OWNER: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.s3.bucketOwner }}
+  SANDBOX_BEDROCK_S3_BUCKET_REGION: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.s3.bucketRegion }}
+  SANDBOX_BEDROCK_MAX_LIFETIME_SECONDS: {{ include "seizu.envValue" .Values.seizu.sandbox.bedrock.maxLifetimeSeconds }}
   SANDBOX_AGENT_PROVIDER: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.provider }}
-  SANDBOX_AGENT_TEMPLATE: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.template }}
+  SANDBOX_AGENT_SANDBOX_PROVIDER: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.sandboxProvider }}
+  SANDBOX_AGENT_MODEL_PROVIDER: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.modelProvider }}
+  SANDBOX_AGENT_E2B_TEMPLATE: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.e2bTemplate }}
+  SANDBOX_AGENT_BEDROCK_MANAGE_RUNTIME: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.bedrock.manageRuntime }}
+  SANDBOX_AGENT_BEDROCK_IMAGE: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.bedrock.image }}
+  SANDBOX_AGENT_BEDROCK_ROLE_ARN: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.bedrock.roleArn }}
+  SANDBOX_AGENT_BEDROCK_SUBNETS: {{ join "," .Values.seizu.sandbox.agent.bedrock.subnets | quote }}
+  SANDBOX_AGENT_BEDROCK_SECURITY_GROUPS: {{ join "," .Values.seizu.sandbox.agent.bedrock.securityGroups | quote }}
+  SANDBOX_AGENT_BEDROCK_RUNTIME_NAME: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.bedrock.runtimeName }}
+  SANDBOX_AGENT_BEDROCK_RUNTIME_ARN: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.bedrock.runtimeArn }}
+  SANDBOX_AGENT_BEDROCK_QUALIFIER: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.bedrock.qualifier }}
   SANDBOX_AGENT_API_KEY_COMMAND: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.apiKeyCommand }}
   SANDBOX_AGENT_BASE_URL: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.baseUrl }}
   SANDBOX_AGENT_MODEL: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.model }}
   SANDBOX_AGENT_CREDENTIAL_PROXY_ENABLED: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.credentialProxyEnabled }}
   SANDBOX_AGENT_CREDENTIAL_PROXY_MAX_BUDGET: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.credentialProxyMaxBudget }}
-  SANDBOX_AGENT_CREDENTIAL_PROXY_REQUIREMENTS_FILE: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.credentialProxyRequirementsFile }}
-  SANDBOX_AGENT_CREDENTIAL_PROXY_TEMPLATE: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.credentialProxyTemplate }}
+  SANDBOX_AGENT_CREDENTIAL_PROXY_E2B_TEMPLATE: {{ include "seizu.envValue" .Values.seizu.sandbox.agent.credentialProxyE2bTemplate }}
   REMEDIATION_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.remediation.timeoutSeconds }}
   REMEDIATION_CI_MAX_WAIT_SECONDS: {{ include "seizu.envValue" .Values.seizu.remediation.ciMaxWaitSeconds }}
   REMEDIATION_CI_POLL_SECONDS: {{ include "seizu.envValue" .Values.seizu.remediation.ciPollSeconds }}
   REMEDIATION_CI_QUEUED_STUCK_SECONDS: {{ include "seizu.envValue" .Values.seizu.remediation.ciQueuedStuckSeconds }}
   REMEDIATION_CI_FIX_MAX_ATTEMPTS: {{ include "seizu.envValue" .Values.seizu.remediation.ciFixMaxAttempts }}
+  REMEDIATION_RECONCILE_INTERVAL_SECONDS: {{ include "seizu.envValue" .Values.seizu.remediation.reconcileIntervalSeconds }}
+  REMEDIATION_BASE_POLL_INTERVAL_SECONDS: {{ include "seizu.envValue" .Values.seizu.remediation.basePollIntervalSeconds }}
+  REMEDIATION_REBASE_WHEN_BEHIND: {{ include "seizu.envValue" .Values.seizu.remediation.rebaseWhenBehind }}
+  REMEDIATION_CONFLICT_FIX_MAX_ATTEMPTS: {{ include "seizu.envValue" .Values.seizu.remediation.conflictFixMaxAttempts }}
   REMEDIATION_GH_VERSION: {{ include "seizu.envValue" .Values.seizu.remediation.ghVersion }}
   REMEDIATION_GH_SHA256: {{ include "seizu.envValue" .Values.seizu.remediation.ghSha256 }}
   REMEDIATION_GITHUB_HOST: {{ include "seizu.envValue" .Values.seizu.remediation.githubHost }}
@@ -257,3 +316,12 @@ data:
   REMEDIATION_FORK_ORG: {{ include "seizu.envValue" .Values.seizu.remediation.forkOrg }}
   REMEDIATION_GIT_USER: {{ include "seizu.envValue" .Values.seizu.remediation.gitUser }}
   REMEDIATION_GIT_EMAIL: {{ include "seizu.envValue" .Values.seizu.remediation.gitEmail }}
+{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "seizu.configMapName" . }}
+  labels:
+    {{- include "seizu.labels" . | nindent 4 }}
+data:
+{{- regexReplaceAll "(?m)^  [A-Z0-9_]+: *\n" (include "seizu.configData" .) "" }}

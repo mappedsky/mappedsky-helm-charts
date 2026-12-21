@@ -21,7 +21,7 @@ Charts are published as OCI artifacts to GitHub Container Registry under
 
 ```sh
 helm install seizu oci://ghcr.io/mappedsky/charts/seizu \
-  --version 0.8.0 \
+  --version 0.9.0 \
   --set seizu.neo4j.uri=bolt://neo4j.default.svc.cluster.local:7687 \
   --set seizu.reportStore.sqlDatabaseUrl=postgresql://postgres.default.svc.cluster.local:5432/seizu
 ```
@@ -37,10 +37,10 @@ helm install seizu ./charts/seizu \
 Seizu expects these external dependencies:
 
 - A reachable Neo4j instance. The chart does not deploy Neo4j.
-- PostgreSQL. Seizu 5 keeps every application record there and has no other backend; set `seizu.reportStore.sqlDatabaseUrl` and supply credentials through `secrets.data.sqlDatabaseUser` / `secrets.data.sqlDatabasePassword`. Chat additionally wants its own LangGraph checkpoint database (`seizu.chat.checkpoint.databaseUrl`).
+- PostgreSQL. Seizu keeps every application record there and has no other backend; set `seizu.reportStore.sqlDatabaseUrl` and supply credentials through `secrets.data.sqlDatabaseUser` / `secrets.data.sqlDatabasePassword`. Chat additionally wants its own LangGraph checkpoint database (`seizu.chat.checkpoint.databaseUrl`).
 - A Temporal server, for anything beyond a read-only web deployment. Chat turns, scheduled chats and configurable workflows all execute as Temporal workflows. The chart does not deploy Temporal; point `seizu.temporal.address` at one and set `temporalWorker.enabled=true`.
 
-See the [chart README](charts/seizu/README.md) for the full configuration surface and the 4.x -> 5.x upgrade notes.
+See the [chart README](charts/seizu/README.md) for the full configuration surface and the upgrade notes.
 
 ## Development
 

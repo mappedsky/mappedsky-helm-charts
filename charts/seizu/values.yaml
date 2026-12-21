@@ -71,8 +71,9 @@ seizu:
     # With it on you must also configure a login path -- jwksUrl for bearer JWT
     # clients, oidcAuthority + oidcClientId for the browser flow -- and provide
     # secrets.data.reportQuerySigningSecret and
-    # secrets.data.sessionTokenEncryptionKey. Those two are required lazily, so
-    # a pod missing them starts healthy and fails on first use.
+    # secrets.data.sessionTokenEncryptionKey (or encryption.sessionTokenKmsKeyId).
+    # Those two are required lazily, so a pod missing them starts healthy and
+    # fails on first use.
     developmentOnlyRequireAuth: true
     # Only used when developmentOnlyRequireAuth is false.
     developmentOnlyAuthUserEmail: testuser
@@ -108,18 +109,83 @@ seizu:
     sessionCookieMaxAgeSeconds: 64800
     oidcRevokeRefreshTokenOnLogout: true
     oidcRefreshTokenFallbackTtlSeconds: 2592000
+  # AWS KMS in place of the local encryption keys. The pods need AWS credentials
+  # allowed kms:GenerateDataKey and kms:Decrypt; see
+  # https://mappedsky.github.io/seizu/install/kms.html for the key policies.
+  encryption:
+    # Key ID, key ARN, alias/<name> or alias ARN. Replaces
+    # secrets.data.sessionTokenEncryptionKey; setting or changing it signs every
+    # browser out once. Only the web service uses it.
+    sessionTokenKmsKeyId: ""
+    # Encrypts the external MCP grants users connect (auth_mode: user_oauth).
+    # Keep secrets.data.delegatedTokenEncryptionKeys set until
+    # `python -m reporting.commands.reseal_vault` reports nothing left under it.
+    delegatedTokenKmsKeyId: ""
+    # How long, and how many, opened grants each process keeps in memory. 0
+    # seconds decrypts on every load.
+    delegatedTokenKmsCacheSeconds: 300
+    delegatedTokenKmsCacheMaxEntries: 1000
+    # Empty uses the default AWS region configuration.
+    kmsRegion: ""
+    kmsTimeoutSeconds: 5
+    # For a KMS emulator only. The CA bundle is a file path; mount it with
+    # extraVolumes/extraVolumeMounts.
+    kmsEndpointUrl: ""
+    kmsCaBundle: ""
   neo4j:
+    # "neo4j", or "arcadedb" for ArcadeDB with its Bolt plugin. Seizu refuses to
+    # query a server that is the other engine.
+    engine: neo4j
     uri: bolt://neo4j:7687
     # WARNING, INFORMATION, or OFF. Quote OFF -- unquoted, YAML reads it as a
     # boolean (the chart maps it back, but the quoted form is unambiguous).
     notificationsMinSeverity: WARNING
     maxConnectionLifetime: 3600
     connectionTimeout: 10
+    # Seconds a pooled connection may sit idle before it is checked before use.
+    livenessCheckTimeout: 60
     queryTimeout: 30
     # Process-wide cache of the introspected graph schema; 0 disables caching.
     schemaCacheTtlSeconds: 300
   queryValidator:
     allowedProcedures: []
+  # Generate a Cypher query from a question in the query console. Requires
+  # chat.enabled; each question is a model call.
+  queryGeneration:
+    enabled: true
+    # Keep it under apiRequestTimeout, which otherwise answers 504 first.
+    timeoutSeconds: 50
+    # Used when no model profile is enabled. Empty values inherit chat.llm.
+    model: ""
+    reasoningEffort: low
+  search:
+    # Longest a report search, and one autocomplete request, may run in
+    # PostgreSQL. 0 disables the limit.
+    reportTimeoutSeconds: 5
+    suggestTimeoutSeconds: 1
+  # Copy metadata of admin-selected datasets (public reports, spaces, workflows,
+  # ...) into the graph as Seizu* nodes. This only makes the feature available:
+  # an admin enables each dataset on the Graph Sync page, and what it copies is
+  # readable by everyone who can query the graph. Needs temporalWorker. Set
+  # deploymentId when installations share a graph. Disable each dataset before
+  # turning this off, or its nodes stay in the graph.
+  graphSync:
+    enabled: false
+    intervalSeconds: 30
+    batchSize: 200
+    reconcileIntervalSeconds: 3600
+    maxAttempts: 5
+    # Create graph sync's own constraints and indexes. Turn off when its Neo4j
+    # user has no schema privilege.
+    manageSchema: true
+    # Give graph sync its own user with write access, so secrets.data.neo4jUser
+    # can stay read-only: temporalWorker.secrets.data.graphSyncNeo4jUser and
+    # graphSyncNeo4jPassword. Without one it writes as secrets.data.neo4jUser.
+    neo4j:
+      # Empty inherits neo4j.uri. A different server never receives the query
+      # credentials, so it needs its own user, or noAuth.
+      uri: ""
+      noAuth: false
   # Application storage. Seizu 5 requires PostgreSQL; the DynamoDB backends and
   # the REPORT_STORE_BACKEND selector are gone, and startup refuses them.
   reportStore:
@@ -177,6 +243,14 @@ seizu:
       rejectUnindexed: true
       # 0 rejects every non-index scan.
       unindexedMaxEstimatedRows: 100000
+      # Disconnected patterns in one query. "size" rejects one whose non-index
+      # scans multiply past unindexedMaxEstimatedRows, "reject" rejects all of
+      # them, "allow" none.
+      cartesianProducts: size
+      # ArcadeDB only: recognize index lookups its plans print as scans, and
+      # size a scan that a LIMIT stops early by that LIMIT.
+      inferIndexLookups: true
+      limitBoundsScans: true
     # External MCP servers reached through an identity-aware proxy.
     external:
       enabled: false
@@ -189,13 +263,22 @@ seizu:
       # JSON-serialized verbatim into MCP_EXTERNAL_PROXIES. Keys are the
       # upstream snake_case field names (name, url, upstream_urls, transport,
       # protocol_mode, auth_mode, header_mappings, token_env,
-      # client_credentials, user_authorization, elicitation,
+      # client_credentials, user_authorization, oauth, elicitation,
       # require_confirmation, enabled,
       # connect_timeout_seconds, read_timeout_seconds); unknown keys are
-      # rejected at startup. Credentials are named by token_env or
-      # client_credentials.client_secret_env, never embedded here: supply that
-      # variable through secrets.extraData or extraEnvFrom.
+      # rejected at startup. Credentials are named by token_env or the
+      # client_secret_env of client_credentials or oauth, never embedded here:
+      # supply that variable through secrets.extraData or extraEnvFrom.
       proxies: []
+      # For proxies with auth_mode: user_oauth, the browser-facing address of
+      # /api/v1/chat/connections/oauth/callback, e.g.
+      # https://seizu.example.com/api/v1/chat/connections/oauth/callback. Those
+      # proxies also need secrets.data.delegatedTokenEncryptionKeys or
+      # encryption.delegatedTokenKmsKeyId.
+      oauthRedirectUri: ""
+      # PEM file of extra certificate authorities to trust for proxies and their
+      # OAuth endpoints. Mount it with extraVolumes/extraVolumeMounts.
+      caFile: ""
       # How an Agent Plugin's mcp: dependency binds to a proxy:
       # "none" (ignore the package URL), "lax", or "strict".
       pluginUrlMatchMode: none
@@ -441,7 +524,7 @@ seizu:
   # workers. Keep enabledModules and taskQueue aligned with cartographyWorker.
   cartography:
     taskQueue: seizu-cartography
-    # Empty enables every module in Seizu's Cartography 0.139.0 registry.
+    # Empty enables every module of the cartography 0.146.0 plugin in Seizu.
     enabledModules: []
     moduleTimeoutSeconds: 3600
     moduleWaitSeconds: 3600
@@ -451,6 +534,9 @@ seizu:
   # domain to the sandbox service hostname.
   sandbox:
     enabled: false
+    # "e2b" (E2B cloud, or a self-hosted service at domain) or "bedrock" (Amazon
+    # Bedrock AgentCore Runtime, configured by bedrock below).
+    provider: e2b
     # Hostname of the sandbox API (no scheme). Empty -> E2B's cloud endpoint.
     domain: ""
     # Allow sandboxes to make outbound internet connections.
@@ -495,14 +581,71 @@ seizu:
     # LiteLLM model id for the sandbox subagent; empty inherits the worker
     # model, then chat.llm.model.
     llmModel: ""
+    # Used when provider is "bedrock". The web service and Temporal worker need
+    # AWS credentials; see https://mappedsky.github.io/seizu/install/sandbox.html
+    # for the IAM policies and the image.
+    bedrock:
+      # Empty uses the default AWS region configuration.
+      region: ""
+      # The Temporal worker creates and updates the runtime. false: you manage
+      # it, and Seizu finds it by runtimeArn, else by runtimeName.
+      manageRuntime: true
+      # ECR URI of the linux/arm64 sandbox image, pinned by digest, and the IAM
+      # role the runtime runs as. Both required while manageRuntime is true.
+      # Sandboxed code can read this role's credentials.
+      image: ""
+      roleArn: ""
+      # Set both for VPC mode. With neither, sandboxes have internet access,
+      # which is refused unless allowInternet is true.
+      subnets: []
+      securityGroups: []
+      # Empty derives the name from deploymentId.
+      runtimeName: ""
+      runtimeArn: ""
+      # Runtime endpoint. DEFAULT follows the latest version.
+      qualifier: DEFAULT
+      # "session" keeps up to 1 GB of files per conversation, erased after 14
+      # days without use and whenever the runtime is updated. "s3" keeps them in
+      # s3.bucket until deleted.
+      storage: session
+      s3:
+        bucket: ""
+        # Empty derives seizu-sandbox/<deploymentId>.
+        prefix: ""
+        # Empty means the runtime's own account and region. Quote the account
+        # ID, or YAML reads it as a number and may drop a leading zero.
+        bucketOwner: ""
+        bucketRegion: ""
+      # Longest one sandbox session may run, 60-28800. sessionTimeoutSeconds is
+      # its idle timeout.
+      maxLifetimeSeconds: 28800
     # Headless coding-agent CLI run inside a sandbox (used by the
     # cve_dependency_remediation workflow).
     agent:
       # "claude" (Claude Code), "codex", or "opencode".
       provider: claude
-      # E2B sandbox template; empty -> the provider's official prebuilt
-      # template, "none" -> the plain base image.
-      template: ""
+      # Sandbox provider for the agent: "e2b" or "bedrock". Empty inherits
+      # sandbox.provider.
+      sandboxProvider: ""
+      # Where the agent's model calls go. Empty is the CLI's own provider;
+      # "bedrock" is Amazon Bedrock, and model is then a Bedrock model ID.
+      modelProvider: ""
+      # E2B template with git, gh and the agent CLI, as <name>:<build id>.
+      # Required on E2B cloud, where a run is refused without it. Build it as
+      # https://mappedsky.github.io/seizu/install/cve-remediation.html shows.
+      # Ignored on a self-hosted service.
+      e2bTemplate: ""
+      # The agent's own Bedrock AgentCore runtime, never the chat sandbox's.
+      # Fields are as in sandbox.bedrock, whose region it shares.
+      bedrock:
+        manageRuntime: true
+        image: ""
+        roleArn: ""
+        subnets: []
+        securityGroups: []
+        runtimeName: ""
+        runtimeArn: ""
+        qualifier: DEFAULT
       # Command run in the worker before each agent run; its stdout becomes
       # that run's agent API key. Preferred over the static
       # secrets.data.sandboxAgentApiKey for short-lived per-run keys.
@@ -513,18 +656,14 @@ seizu:
       # "provider/model") for opencode.
       model: ""
       # Run a separate ephemeral LiteLLM credential-proxy sandbox so the agent
-      # sandbox only holds a budget-capped virtual key. Mutually exclusive
-      # with baseUrl.
+      # sandbox only holds a budget-capped virtual key. E2B cloud only, and
+      # mutually exclusive with baseUrl.
       credentialProxyEnabled: false
       # Max spend (USD) on the per-run virtual key.
       credentialProxyMaxBudget: "5"
-      # Hash-locked requirement file the proxy sandbox installs when no
-      # template is set; empty uses Seizu's checked-in lock. Mount your own
-      # with extraVolumes/extraVolumeMounts.
-      credentialProxyRequirementsFile: ""
-      # E2B template for the proxy sandbox. Set -> used as built, with nothing
-      # installed and nothing checked.
-      credentialProxyTemplate: ""
+      # E2B template for the proxy sandbox, as <name>:<build id>. Required when
+      # the credential proxy is on.
+      credentialProxyE2bTemplate: ""
   # CVE dependency remediation (cve_dependency_remediation workflow). Enabled
   # by configuration: it runs only when secrets.data.remediationGithubToken and
   # a sandbox-agent API key are set.
@@ -537,8 +676,18 @@ seizu:
     ciPollSeconds: 120
     ciQueuedStuckSeconds: 1800
     ciFixMaxAttempts: 1
-    # gh CLI version installed in sandboxes that lack it, and an optional
-    # out-of-band SHA-256 pin of its release tarball.
+    # Seizu revisits the pull requests it opened: it records their state, fixes
+    # CI, rebases or resolves conflicts, and closes those whose vulnerability is
+    # gone. Seconds between full visits; 0 turns all of it off.
+    reconcileIntervalSeconds: 3600
+    # Seconds between checks for a moved base branch. 0 turns those off.
+    basePollIntervalSeconds: 300
+    # Rebase a pull request that must be up to date to merge.
+    rebaseWhenBehind: true
+    # Coding-agent runs one pull request may spend on merge conflicts.
+    conflictFixMaxAttempts: 2
+    # gh CLI version installed in sandboxes that lack it (self-hosted ones), and
+    # an optional out-of-band SHA-256 pin of its release tarball.
     ghVersion: "2.62.0"
     ghSha256: ""
     # "github.com" or a GitHub Enterprise Server hostname.
@@ -561,7 +710,17 @@ secrets:
     neo4jPassword: ""
     oidcClientSecret: ""
     reportQuerySigningSecret: ""
+    # Not needed when seizu.encryption.sessionTokenKmsKeyId is set.
     sessionTokenEncryptionKey: ""
+    # Encrypts the external MCP grants users connect (auth_mode: user_oauth), as
+    # id:base64key[,id:base64key...]. The first key encrypts and every key
+    # decrypts. Generate each like sessionTokenEncryptionKey, and never reuse
+    # that one.
+    delegatedTokenEncryptionKeys: ""
+    # For a KMS emulator only. Leave empty against AWS KMS, so the pod's own
+    # role is used.
+    encryptionKmsAccessKeyId: ""
+    encryptionKmsSecretAccessKey: ""
     # Credentials overlaid on seizu.reportStore.sqlDatabaseUrl.
     sqlDatabaseUser: ""
     sqlDatabasePassword: ""
@@ -636,7 +795,7 @@ autoscaling:
   targetCPUUtilizationPercentage: 80
   targetMemoryUtilizationPercentage: null
 
-# Temporal worker hosting Seizu's workflow and activity code. In Seizu 5 it
+# Temporal worker hosting Seizu's workflow and activity code. It
 # owns interactive chat turns, distributed plan steps, scheduled chats,
 # configurable workflows and the chat session reaper, so enable it for
 # anything beyond a read-only web deployment. Requires a reachable Temporal
@@ -648,26 +807,46 @@ temporalWorker:
     - python
     - -m
     - reporting.temporal_worker
+  # An existing service account for this pod. Empty uses the chart's own. Set it
+  # to give the worker different cloud permissions from the web service.
+  serviceAccountName: ""
+  # Credentials only this pod receives, in a Secret of their own. An existing
+  # Secret uses the names GRAPH_SYNC_NEO4J_USER and GRAPH_SYNC_NEO4J_PASSWORD.
+  secrets:
+    create: true
+    existingSecret: ""
+    annotations: {}
+    data:
+      # The Neo4j user graph sync writes as (seizu.graphSync).
+      graphSyncNeo4jUser: ""
+      graphSyncNeo4jPassword: ""
   resources: {}
   podAnnotations: {}
   podLabels: {}
   extraEnv: []
   extraEnvFrom: []
 
-# Dedicated Cartography 0.139.0 Temporal activity worker. The image contains
-# Cartography and the thin Seizu worker only; it intentionally does not receive
-# the main Seizu Secret. Enable temporalWorker as well unless another
-# deployment is already serving the Seizu workflow task queue.
+# Dedicated cartography Temporal activity worker, from
+# https://github.com/mappedsky/seizu-cartography-worker. The image contains
+# cartography and a thin worker only; it intentionally does not receive the main
+# Seizu Secret. Enable temporalWorker as well unless another deployment is
+# already serving the Seizu workflow task queue.
 cartographyWorker:
   enabled: false
   replicaCount: 1
   image:
-    repository: ghcr.io/mappedsky/seizu-cartography
+    repository: ghcr.io/mappedsky/seizu-cartography-worker
     pullPolicy: IfNotPresent
-    # Empty follows Chart.appVersion (5.5.0).
-    tag: ""
-  # Empty uses the image's default: python -m cartography_sync.worker.
+    # The cartography version, not Seizu's. The worker accepts runs from the
+    # Seizu releases that ship the same cartography plugin or one it lists as
+    # compatible, so upgrade the worker before or with Seizu.
+    tag: 0.146.0
+  # Empty uses the image's default command.
   command: []
+  # An existing service account for this pod. Empty uses the chart's own. Set it
+  # when that one carries cloud permissions meant for Seizu, such as KMS or
+  # Bedrock, or to give cartography its own role.
+  serviceAccountName: ""
   # Empty inherits seizu.neo4j.uri.
   neo4jUri: ""
   # Non-secret worker and upstream SDK configuration. Empty values are omitted.
@@ -692,8 +871,60 @@ cartographyWorker:
     CARTOGRAPHY_OCI_CONFIG_PROFILE: ""
     CARTOGRAPHY_OCI_CLI_AUTH: ""
     CARTOGRAPHY_OCI_CLI_REGION: ""
-  # Cartography credentials use their exact v4.0.0 environment-variable names
-  # to make upgrades auditable. Only non-empty values are written.
+    # PEM file for a BigFix server whose certificate has a private CA.
+    CARTOGRAPHY_BIGFIX_CA_BUNDLE: ""
+    # Service addresses. Cartography sends the module's credentials to them, so
+    # they are set here and never in a workflow. The module named needs each of
+    # these:
+    CARTOGRAPHY_DATABRICKS_WORKSPACE_URL: ""  # databricks
+    CARTOGRAPHY_KANDJI_BASE_URI: ""  # kandji
+    CARTOGRAPHY_KEYCLOAK_URL: ""  # keycloak
+    CARTOGRAPHY_BIGFIX_ROOT_URL: ""  # bigfix
+    CARTOGRAPHY_DUO_API_HOSTNAME: ""  # duo
+    CARTOGRAPHY_WORKDAY_API_URL: ""  # workday
+    CARTOGRAPHY_SNIPEIT_BASE_URI: ""  # snipeit
+    CARTOGRAPHY_JAMF_BASE_URI: ""  # jamf
+    CARTOGRAPHY_SENTINELONE_API_URL: ""  # sentinelone
+    CARTOGRAPHY_SPACELIFT_API_ENDPOINT: ""  # spacelift
+    CARTOGRAPHY_SUBIMAGE_TENANT_URL: ""  # subimage
+    CARTOGRAPHY_WIZ_GRAPHQL_URL: ""  # wiz
+    CARTOGRAPHY_ORCA_API_ENDPOINT: ""  # orca
+    CARTOGRAPHY_OCI_REGISTRY_URL: ""  # oci_registry
+    CARTOGRAPHY_ZITADEL_URL: ""  # zitadel
+    # Empty uses the address shown, or cartography's own choice:
+    CARTOGRAPHY_AIRBYTE_API_URL: ""  # https://api.airbyte.com/v1
+    CARTOGRAPHY_DATABRICKS_ACCOUNT_HOST: ""  # https://accounts.cloud.databricks.com
+    CARTOGRAPHY_CROWDSTRIKE_API_URL: ""
+    CARTOGRAPHY_NIST_CVE_URL: ""  # https://services.nvd.nist.gov/rest/json/cves/2.0/
+    CARTOGRAPHY_OKTA_BASE_DOMAIN: ""  # okta.com
+    CARTOGRAPHY_GITLAB_URL: ""  # https://gitlab.com
+    CARTOGRAPHY_SALESFORCE_LOGIN_URL: ""  # https://login.salesforce.com
+    CARTOGRAPHY_SENTRY_HOST: ""  # https://sentry.io
+    CARTOGRAPHY_TAILSCALE_BASE_URL: ""  # https://api.tailscale.com/api/v2
+    CARTOGRAPHY_UBUNTU_SECURITY_API_URL: ""
+    CARTOGRAPHY_TENABLE_URL: ""
+    CARTOGRAPHY_SUBIMAGE_AUTHKIT_URL: ""  # https://auth.subimage.io
+    CARTOGRAPHY_VERCEL_BASE_URL: ""  # https://api.vercel.com
+    CARTOGRAPHY_CIRCLECI_BASE_URL: ""  # https://circleci.com/api/v2
+    CARTOGRAPHY_HUNTRESS_BASE_URI: ""
+    CARTOGRAPHY_MIRADORE_BASE_URI: ""
+    CARTOGRAPHY_OPSGENIE_API_URL: ""  # https://api.opsgenie.com
+    CARTOGRAPHY_JIRA_SITE_URL: ""
+    CARTOGRAPHY_LANGSMITH_API_URL: ""  # https://api.smith.langchain.com
+    CARTOGRAPHY_LANGSMITH_HOST_API_URL: ""  # https://api.host.langchain.com
+    CARTOGRAPHY_SENTRA_API_URL: ""
+    CARTOGRAPHY_WIZ_AUTH_URL: ""  # https://auth.app.wiz.io/oauth/token
+    CARTOGRAPHY_SUPABASE_BASE_URL: ""  # https://api.supabase.com
+    CARTOGRAPHY_NEON_BASE_URL: ""  # https://console.neon.tech/api/v2
+    CARTOGRAPHY_RAILWAY_BASE_URL: ""  # https://backboard.railway.com/graphql/v2
+    CARTOGRAPHY_NETLIFY_BASE_URL: ""  # https://api.netlify.com/api/v1
+    CARTOGRAPHY_DATADOG_SITE: ""  # datadoghq.com
+    CARTOGRAPHY_DEVIN_API_URL: ""  # https://api.devin.ai
+    CARTOGRAPHY_HEX_API_URL: ""  # https://app.hex.tech
+    CARTOGRAPHY_PYLON_BASE_URL: ""
+    CARTOGRAPHY_SWEET_API_URL: ""  # https://eapi.sweet.security
+  # Cartography credentials, under the exact variable names the worker reads.
+  # Only non-empty values are written.
   secrets:
     create: true
     existingSecret: ""
@@ -738,6 +969,8 @@ cartographyWorker:
       CARTOGRAPHY_OPENAI_API_KEY: ""
       CARTOGRAPHY_PAGERDUTY_API_KEY: ""
       CARTOGRAPHY_OKTA_API_KEY: ""
+      # For Okta service-app login (okta_client_id) instead of an API key.
+      CARTOGRAPHY_OKTA_PRIVATE_KEY: ""
       CARTOGRAPHY_SALESFORCE_CLIENT_SECRET: ""
       CARTOGRAPHY_SALESFORCE_PRIVATE_KEY: ""
       CARTOGRAPHY_SCALEWAY_SECRET_KEY: ""
@@ -760,6 +993,45 @@ cartographyWorker:
       CARTOGRAPHY_VERCEL_TOKEN: ""
       CARTOGRAPHY_CIRCLECI_TOKEN: ""
       CARTOGRAPHY_WORKOS_API_KEY: ""
+      CARTOGRAPHY_DATABRICKS_AZURE_CLIENT_SECRET: ""
+      CARTOGRAPHY_ANTHROPIC_COMPLIANCE_API_KEY: ""
+      CARTOGRAPHY_BITBUCKET_TOKEN: ""
+      CARTOGRAPHY_BITBUCKET_OAUTH_CLIENT_SECRET: ""
+      CARTOGRAPHY_BITBUCKET_OAUTH_REFRESH_TOKEN: ""
+      CARTOGRAPHY_HUNTRESS_API_KEY: ""
+      CARTOGRAPHY_HUNTRESS_API_SECRET: ""
+      CARTOGRAPHY_MIRADORE_API_KEY: ""
+      CARTOGRAPHY_OPSGENIE_API_KEY: ""
+      CARTOGRAPHY_JIRA_API_TOKEN: ""
+      CARTOGRAPHY_ZOOM_CLIENT_SECRET: ""
+      CARTOGRAPHY_LANGSMITH_PAT: ""
+      CARTOGRAPHY_NOTION_CONFIG: ""
+      CARTOGRAPHY_SENTRA_API_KEY: ""
+      CARTOGRAPHY_WIZ_CLIENT_ID: ""
+      CARTOGRAPHY_WIZ_CLIENT_SECRET: ""
+      CARTOGRAPHY_ORCA_API_TOKEN: ""
+      CARTOGRAPHY_SUPABASE_ACCESS_TOKEN: ""
+      CARTOGRAPHY_NEON_API_KEY: ""
+      CARTOGRAPHY_RAILWAY_TOKEN: ""
+      CARTOGRAPHY_NETLIFY_TOKEN: ""
+      CARTOGRAPHY_MODAL_TOKEN_SECRET: ""
+      CARTOGRAPHY_SNOWFLAKE_PAT: ""
+      CARTOGRAPHY_SNOWFLAKE_PRIVATE_KEY: ""
+      CARTOGRAPHY_SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ""
+      CARTOGRAPHY_ZENDESK_OAUTH_TOKEN: ""
+      CARTOGRAPHY_BASETEN_API_KEY: ""
+      CARTOGRAPHY_DATADOG_API_KEY: ""
+      CARTOGRAPHY_DATADOG_APP_KEY: ""
+      CARTOGRAPHY_DEVIN_API_KEY: ""
+      CARTOGRAPHY_FIREWORKS_API_KEY: ""
+      CARTOGRAPHY_FIVETRAN_API_KEY: ""
+      CARTOGRAPHY_FIVETRAN_API_SECRET: ""
+      CARTOGRAPHY_HEX_API_TOKEN: ""
+      CARTOGRAPHY_OCI_REGISTRY_PASSWORD: ""
+      CARTOGRAPHY_PYLON_API_TOKEN: ""
+      CARTOGRAPHY_SWEET_API_KEY: ""
+      CARTOGRAPHY_SWEET_API_SECRET: ""
+      CARTOGRAPHY_ZITADEL_TOKEN: ""
   podAnnotations: {}
   podLabels: {}
   podSecurityContext:
