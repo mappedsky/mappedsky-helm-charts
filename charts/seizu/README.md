@@ -71,7 +71,8 @@ and a secret whose value begins with a YAML indicator character (`*`, `&`, `!`,
 
 Read Seizu's [upgrade guide](https://github.com/mappedsky/seizu/blob/master/docs/root/install/upgrading.md#610). At startup, the Temporal worker creates the tables of the bundled Trivy plugin in Seizu's database.
 
-- **`cartographyWorker.image.tag`:** remove it if it is `0.146.0`, or set it to `0.146.0.1`, the new default. The older worker refuses syncs from Seizu 6.1.0. If you deploy the worker separately, upgrade it before Seizu: `0.146.0.1` also accepts syncs from 6.0.0.
+- **`cartographyWorker.image.tag`:** remove it if it is `0.146.0`, or set it to `0.146.0.1`, the new default. The older worker refuses syncs from Seizu 6.1.0. If you deploy the worker separately, upgrade it before Seizu: `0.146.0.1` also accepts syncs from 6.0.0. `helm upgrade --reuse-values` keeps the old tag, so set it there too.
+- **Pods restart when their settings change.** The web and Temporal worker pods now roll when an upgrade changes the chart's ConfigMap. Before, they kept the old settings until something else restarted them.
 - **Graph sync with its own Neo4j user, or `seizu.graphSync.manageSchema: false`:** before you enable the new Image scans dataset, add its [grants](https://github.com/mappedsky/seizu/blob/master/docs/root/install/graph-sync.md#a-dedicated-user-for-graph-sync-recommended-on-enterprise) and run the schema command again.
 
 | New value | For |
