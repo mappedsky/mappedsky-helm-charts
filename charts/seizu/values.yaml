@@ -524,11 +524,33 @@ seizu:
   # workers. Keep enabledModules and taskQueue aligned with cartographyWorker.
   cartography:
     taskQueue: seizu-cartography
-    # Empty enables every module of the cartography 0.146.0 plugin in Seizu.
+    # Empty enables every module of the cartography 0.146.0.1 plugin in Seizu.
     enabledModules: []
     moduleTimeoutSeconds: 3600
     moduleWaitSeconds: 3600
     syncRetryAttempts: 2
+  # Container image scans (the trivy_image_scan workflow activity), used by the web
+  # service and the Temporal worker. This chart does not deploy the worker that runs
+  # them, ghcr.io/mappedsky/seizu-trivy-worker.
+  trivy:
+    # The task queue the Trivy worker polls. Set the same TRIVY_TASK_QUEUE on it.
+    taskQueue: seizu-trivy
+    # Default time limit for one image. Workflows can override it.
+    scanTimeoutSeconds: 900
+    # Skip an image scanned within this many hours. Keep it a few hours below the
+    # time between runs. 0 skips none. Workflows can override it.
+    rescanAfterHours: 20
+    # Scan an image from its saved SBOM, without downloading it, if it was scanned
+    # in full within this many hours. 0 scans every image in full. Workflows can
+    # override it.
+    fullScanAfterHours: 160
+    # Scans one activity hands out at once. Each Trivy worker runs one at a time, so
+    # set it to the number of workers.
+    parallelScans: 1
+    # How long a scan waits for a free Trivy worker.
+    queueWaitSeconds: 1800
+    # Attempts for one image. A refused image is never retried.
+    scanRetryAttempts: 3
   # Sandbox delegation (sandbox__delegate chat tool). Requires
   # secrets.data.sandboxApiKey when using E2B; for self-hosted sandboxes set
   # domain to the sandbox service hostname.
@@ -840,7 +862,7 @@ cartographyWorker:
     # The cartography version, not Seizu's. The worker accepts runs from the
     # Seizu releases that ship the same cartography plugin or one it lists as
     # compatible, so upgrade the worker before or with Seizu.
-    tag: 0.146.0
+    tag: 0.146.0.1
   # Empty uses the image's default command.
   command: []
   # An existing service account for this pod. Empty uses the chart's own. Set it
@@ -864,6 +886,7 @@ cartographyWorker:
     CARTOGRAPHY_AWS_EC2_METADATA_SERVICE_ENDPOINT: ""
     CARTOGRAPHY_AWS_ROLE_ARN: ""
     CARTOGRAPHY_AWS_WEB_IDENTITY_TOKEN_FILE: ""
+    CARTOGRAPHY_AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: ""
     CARTOGRAPHY_GOOGLE_APPLICATION_CREDENTIALS: ""
     CARTOGRAPHY_GOOGLE_CLOUD_PROJECT: ""
     CARTOGRAPHY_CLOUDSDK_CONFIG: ""
@@ -923,6 +946,9 @@ cartographyWorker:
     CARTOGRAPHY_HEX_API_URL: ""  # https://app.hex.tech
     CARTOGRAPHY_PYLON_BASE_URL: ""
     CARTOGRAPHY_SWEET_API_URL: ""  # https://eapi.sweet.security
+    # Where the trivy module reads reports: a directory, or s3://bucket/prefix/ with
+    # the trailing slash. Match it to the Trivy worker's TRIVY_RESULTS_LOCATION.
+    CARTOGRAPHY_TRIVY_SOURCE: ""  # /etc/cartography/reports/trivy
   # Cartography credentials, under the exact variable names the worker reads.
   # Only non-empty values are written.
   secrets:
