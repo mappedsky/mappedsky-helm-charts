@@ -244,6 +244,16 @@
   CARTOGRAPHY_MODULE_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.cartography.moduleTimeoutSeconds }}
   CARTOGRAPHY_MODULE_WAIT_SECONDS: {{ include "seizu.envValue" .Values.seizu.cartography.moduleWaitSeconds }}
   CARTOGRAPHY_SYNC_RETRY_ATTEMPTS: {{ include "seizu.envValue" .Values.seizu.cartography.syncRetryAttempts }}
+  {{- /* Absent when `helm upgrade --reuse-values` keeps the values of a chart before
+         0.10.0. Its lines are then dropped, like a blank value's. */}}
+  {{- $trivy := default dict .Values.seizu.trivy }}
+  TRIVY_TASK_QUEUE: {{ include "seizu.envValue" $trivy.taskQueue }}
+  TRIVY_SCAN_TIMEOUT_SECONDS: {{ include "seizu.envValue" $trivy.scanTimeoutSeconds }}
+  TRIVY_RESCAN_AFTER_HOURS: {{ include "seizu.envValue" $trivy.rescanAfterHours }}
+  TRIVY_FULL_SCAN_AFTER_HOURS: {{ include "seizu.envValue" $trivy.fullScanAfterHours }}
+  TRIVY_PARALLEL_SCANS: {{ include "seizu.envValue" $trivy.parallelScans }}
+  TRIVY_QUEUE_WAIT_SECONDS: {{ include "seizu.envValue" $trivy.queueWaitSeconds }}
+  TRIVY_SCAN_RETRY_ATTEMPTS: {{ include "seizu.envValue" $trivy.scanRetryAttempts }}
   SANDBOX_ENABLED: {{ include "seizu.envValue" .Values.seizu.sandbox.enabled }}
   SANDBOX_PROVIDER: {{ include "seizu.envValue" .Values.seizu.sandbox.provider }}
   SANDBOX_DOMAIN: {{ include "seizu.envValue" .Values.seizu.sandbox.domain }}

@@ -2,7 +2,7 @@
 
 This chart deploys [Seizu](https://github.com/mappedsky/seizu), a React and Python frontend for Neo4j security graph data.
 
-Chart `0.9.0` tracks Seizu `6.0.0`.
+Chart `0.10.0` tracks Seizu `6.1.0`.
 
 ## Install
 
@@ -66,6 +66,20 @@ Values that are strings to Seizu stay quoted in `values.yaml`
 (`seizu.remediation.ghVersion`, `seizu.sandbox.agent.credentialProxyMaxBudget`),
 and a secret whose value begins with a YAML indicator character (`*`, `&`, `!`,
 `%`, `@`, `` ` ``) must be quoted like any other YAML scalar.
+
+## Upgrading to Seizu 6.1.0
+
+Read Seizu's [upgrade guide](https://github.com/mappedsky/seizu/blob/master/docs/root/install/upgrading.md#610). At startup, the Temporal worker creates the tables of the bundled Trivy plugin in Seizu's database.
+
+- **`cartographyWorker.image.tag`:** remove it if it is `0.146.0`, or set it to `0.146.0.1`, the new default. The older worker refuses syncs from Seizu 6.1.0. If you deploy the worker separately, upgrade it before Seizu: `0.146.0.1` also accepts syncs from 6.0.0. `helm upgrade --reuse-values` keeps the old tag, so set it there too.
+- **Pods restart when their settings change.** The web and Temporal worker pods now roll when an upgrade changes the chart's ConfigMap. Before, they kept the old settings until something else restarted them.
+- **Graph sync with its own Neo4j user, or `seizu.graphSync.manageSchema: false`:** before you enable the new Image scans dataset, add its [grants](https://github.com/mappedsky/seizu/blob/master/docs/root/install/graph-sync.md#a-dedicated-user-for-graph-sync-recommended-on-enterprise) and run the schema command again.
+
+| New value | For |
+|---|---|
+| `seizu.trivy.*` | [Container image scans](#container-image-scans) |
+| `cartographyWorker.config.CARTOGRAPHY_TRIVY_SOURCE` | Reading Trivy reports from S3 |
+| `cartographyWorker.config.CARTOGRAPHY_AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` | EKS Pod Identity credentials for the cartography worker |
 
 ## Upgrading to Seizu 6.0.0
 
@@ -196,7 +210,7 @@ helm upgrade --install seizu ./charts/seizu \
 
 ## Temporal worker
 
-`temporalWorker` runs `python -m reporting.temporal_worker` and owns interactive chat turns, distributed plan steps, scheduled chats, configurable workflows, code-defined activities (`cve_repo_report`, `cve_dependency_remediation`, `cartography_sync`) and the chat session reaper. Configure the connection through `seizu.temporal.*` and allowlist code-defined activity types with `seizu.temporal.enabledWorkflows`.
+`temporalWorker` runs `python -m reporting.temporal_worker` and owns interactive chat turns, distributed plan steps, scheduled chats, configurable workflows, code-defined activities (`cve_repo_report`, `cve_dependency_remediation`, `cartography_sync`, `trivy_image_scan`) and the chat session reaper. Configure the connection through `seizu.temporal.*` and allowlist code-defined activity types with `seizu.temporal.enabledWorkflows`.
 
 The CVE dependency remediation workflow additionally needs `secrets.data.remediationGithubToken`, a sandbox provider (`secrets.data.sandboxApiKey` and `seizu.sandbox.agent.e2bTemplate` for E2B cloud, `seizu.sandbox.domain` for self-hosted, or `seizu.sandbox.agent.bedrock.*` for Amazon Bedrock), and a coding-agent credential (`seizu.sandbox.agent.apiKeyCommand` recommended, or `secrets.data.sandboxAgentApiKey`); tune it via `seizu.remediation.*`.
 
@@ -245,16 +259,23 @@ helm upgrade --install seizu ./charts/seizu \
   --set-string cartographyWorker.secrets.data.CARTOGRAPHY_NIST_NVD_TOKEN=<key>
 ```
 
-The dedicated worker defaults to `ghcr.io/mappedsky/seizu-cartography-worker:0.146.0`. It is versioned by cartography release rather than with Seizu, contains cartography and a thin Temporal activity worker, and does not receive the main Seizu Secret. It refuses runs from a Seizu whose cartography plugin it does not list as compatible, so upgrade the worker before or with Seizu.
+The dedicated worker defaults to `ghcr.io/mappedsky/seizu-cartography-worker:0.146.0.1`. It is versioned by cartography release rather than with Seizu, contains cartography and a thin Temporal activity worker, and does not receive the main Seizu Secret. It refuses runs from a Seizu whose cartography plugin it does not list as compatible, so upgrade the worker before or with Seizu.
 
 - `seizu.cartography.*` configures the task queue, module allowlist, module timeout/wait, and retry count used by the web and Temporal workers.
 - `cartographyWorker.neo4jUri` defaults to `seizu.neo4j.uri`. Neo4j credentials belong in `cartographyWorker.secrets.data.CARTOGRAPHY_NEO4J_USER` and `CARTOGRAPHY_NEO4J_PASSWORD`.
 - `cartographyWorker.config` lists supported non-secret worker variables using their exact environment names, including service addresses, SDK profiles/paths, StatsD, `LOG_LEVEL`, and `CARTOGRAPHY_BIN`. A module's address is only ever set here, never in a workflow, because cartography sends that module's credentials to it. File-valued options can be mounted at the fixed image paths with `cartographyWorker.extraVolumes` and `extraVolumeMounts`.
-- `cartographyWorker.secrets.data` lists every credential variable the cartography 0.146.0 worker reads. For an externally managed Secret, set `cartographyWorker.secrets.create=false` and `cartographyWorker.secrets.existingSecret`; its keys must use the listed `CARTOGRAPHY_*` names.
+- `cartographyWorker.secrets.data` lists every credential variable the cartography 0.146.0.1 worker reads. For an externally managed Secret, set `cartographyWorker.secrets.create=false` and `cartographyWorker.secrets.existingSecret`; its keys must use the listed `CARTOGRAPHY_*` names.
 - `cartographyWorker.serviceAccountName` names an existing service account for this pod alone. By default all pods share the chart's, so set it if that one carries cloud permissions meant for Seizu.
 - `seizu.cartography.enabledModules` is empty by default, allowing all registered modules. Set it to a reviewed list to enforce the same allowlist in the UI, dispatcher, and credential-bearing worker.
 
 The registry supports these cartography 0.146.0 modules: `aibom`, `airbyte`, `anthropic`, `aws`, `azure`, `baseten`, `bbot`, `bigfix`, `bitbucket`, `circleci`, `cloudflare`, `crowdstrike`, `cve`, `cve_metadata`, `databricks`, `datadog`, `devin`, `digitalocean`, `docker_scout`, `duo`, `fireworks`, `fivetran`, `gcp`, `github`, `gitlab`, `googleworkspace`, `gsuite`, `hex`, `huntress`, `jamf`, `jira`, `jumpcloud`, `kandji`, `keycloak`, `kubernetes`, `langsmith`, `lastpass`, `microsoft`, `miradore`, `modal`, `neon`, `netlify`, `notion`, `oci`, `oci_registry`, `okta`, `onepassword`, `ontology`, `openai`, `opsgenie`, `orca`, `pagerduty`, `pylon`, `railway`, `salesforce`, `scaleway`, `semgrep`, `sentinelone`, `sentra`, `sentry`, `slack`, `snipeit`, `snowflake`, `socketdev`, `spacelift`, `subimage`, `supabase`, `sweet`, `syft`, `tailscale`, `tenable`, `trivy`, `trufflehog`, `ubuntu`, `vercel`, `wiz`, `workday`, `workos`, `zendesk`, `zitadel`, `zizmor`, and `zoom`, plus `create-indexes` and `analysis`. The [plugin's module list](https://github.com/mappedsky/seizu-cartography-worker-plugin/blob/v0.146.0/docs/modules.md) says which variables each one reads.
+
+## Container image scans
+
+The `trivy_image_scan` workflow activity scans container images with Trivy. Its worker is a separate image, `ghcr.io/mappedsky/seizu-trivy-worker`, which holds the registry credentials. **This chart does not deploy it.** Run it as [Seizu's guide](https://github.com/mappedsky/seizu/blob/master/docs/root/install/trivy-image-scan.md) describes, and point it at the same Temporal address and namespace. Without it, the activity's scans fail and nothing else changes.
+
+- `seizu.trivy.*` sets the task queue, time limits, retries and how often images are scanned again, for the web service and the Temporal worker. `taskQueue` must match the Trivy worker's `TRIVY_TASK_QUEUE`.
+- To load the results into the graph from S3, set `cartographyWorker.config.CARTOGRAPHY_TRIVY_SOURCE` to the location's URL with a trailing slash. For a shared volume, mount it at `/etc/cartography/reports/trivy` with `cartographyWorker.extraVolumes` and `extraVolumeMounts`.
 
 ## Sandbox delegation
 
