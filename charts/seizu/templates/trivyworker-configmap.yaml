@@ -1,0 +1,29 @@
+{{- if (default dict .Values.trivyWorker).enabled }}
+{{- $config := .Values.trivyWorker.config }}
+{{- $location := required "trivyWorker.config.TRIVY_RESULTS_LOCATION is required: s3://bucket/prefix, or the path of a volume in trivyWorker.extraVolumeMounts" $config.TRIVY_RESULTS_LOCATION }}
+{{- if and (hasPrefix "/" $location) (not .Values.trivyWorker.extraVolumeMounts) }}
+{{- fail "trivyWorker.config.TRIVY_RESULTS_LOCATION is a path, so mount a volume there with trivyWorker.extraVolumes and trivyWorker.extraVolumeMounts" }}
+{{- end }}
+{{- $_ := required "trivyWorker.config.TRIVY_ALLOWED_REGISTRIES is required: the registries whose images may be scanned, separated by commas" $config.TRIVY_ALLOWED_REGISTRIES }}
+{{- with $config.TRIVY_RESULTS_S3_BUCKET_OWNER }}
+{{- if not (regexMatch "^[0-9]{12}$" (include "seizu.envValue" . | trimAll "\"")) }}
+{{- fail "trivyWorker.config.TRIVY_RESULTS_S3_BUCKET_OWNER must be a 12-digit AWS account ID in quotes" }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "seizu.trivyWorkerConfigMapName" . }}
+  labels:
+    {{- include "seizu.labels" . | nindent 4 }}
+    app.kubernetes.io/component: trivy-worker
+data:
+  TEMPORAL_ADDRESS: {{ include "seizu.envValue" .Values.seizu.temporal.address }}
+  TEMPORAL_NAMESPACE: {{ include "seizu.envValue" .Values.seizu.temporal.namespace }}
+  TRIVY_TASK_QUEUE: {{ include "seizu.envValue" (default dict .Values.seizu.trivy).taskQueue }}
+  {{- range $name, $value := $config }}
+  {{- if ne (toString (default "" $value)) "" }}
+  {{ $name }}: {{ include "seizu.envValue" $value }}
+  {{- end }}
+  {{- end }}
+{{- end }}

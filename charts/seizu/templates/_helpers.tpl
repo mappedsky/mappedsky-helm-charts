@@ -118,6 +118,46 @@ Cartography worker Secret name.
 {{- end -}}
 
 {{/*
+Trivy worker image reference.
+*/}}
+{{- define "seizu.trivyWorkerImage" -}}
+{{- $tag := required "trivyWorker.image.tag is required: the worker is versioned by Trivy release, not by Seizu's" .Values.trivyWorker.image.tag -}}
+{{- printf "%s:%s" .Values.trivyWorker.image.repository $tag -}}
+{{- end -}}
+
+{{/*
+Trivy worker workload name.
+*/}}
+{{- define "seizu.trivyWorkerFullname" -}}
+{{- printf "%s-trivy-worker" (include "seizu.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+Trivy worker service account name.
+*/}}
+{{- define "seizu.trivyWorkerServiceAccountName" -}}
+{{- if .Values.trivyWorker.serviceAccount.create -}}
+{{- default (include "seizu.trivyWorkerFullname" .) .Values.trivyWorker.serviceAccount.name -}}
+{{- else -}}
+{{- default "default" .Values.trivyWorker.serviceAccount.name -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Trivy worker ConfigMap name.
+*/}}
+{{- define "seizu.trivyWorkerConfigMapName" -}}
+{{- printf "%s-trivy-worker-config" (include "seizu.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/*
+Trivy worker Secret name.
+*/}}
+{{- define "seizu.trivyWorkerSecretName" -}}
+{{- default (printf "%s-trivy-worker-secret" (include "seizu.fullname" .) | trunc 63 | trimSuffix "-") .Values.trivyWorker.secrets.existingSecret -}}
+{{- end -}}
+
+{{/*
 Render a scalar as a quoted environment-variable value.
 
 Helm parses every unquoted YAML number in a values file as a float64, and Go

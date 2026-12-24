@@ -219,6 +219,9 @@ seizu:
     contentMaxChars: 20000
   mcp:
     enabled: true
+    # Built-in tool groups to enable. Empty enables all of them; [none] disables them.
+    # Known groups: graph, plugins, reports, roles, sandbox, scheduled_queries,
+    # spaces, toolsets.
     enabledBuiltins: []
     oauthIssuer: ""
     oauthAuthorizationEndpoint: ""
@@ -502,7 +505,8 @@ seizu:
     # at scale -- chat.orchestrator.maxParallel bounds one turn, this bounds
     # every turn at once.
     maxConcurrentActivities: 100
-    # Cap on query result rows forwarded into a workflow.
+    # Default for the query result rows forwarded into a workflow. Keep it no higher
+    # than workflows.queryMaxRows. A run that drops rows ends as completed with errors.
     workflowMaxResultRows: 200
     # Allowlist of workflows the temporal action may start (e.g.
     # [cve_repo_report]). Empty -> all registered workflows.
@@ -516,6 +520,7 @@ seizu:
       - reporting.scheduled_query_modules.sqs
       - reporting.scheduled_query_modules.slack
       - reporting.scheduled_query_modules.statsd
+    # The highest row limit an activity can be saved with, and the default for queries.
     queryMaxRows: 200
     resultMaxBytes: 1000000
     watchPollSeconds: 20
@@ -530,10 +535,10 @@ seizu:
     moduleWaitSeconds: 3600
     syncRetryAttempts: 2
   # Container image scans (the trivy_image_scan workflow activity), used by the web
-  # service and the Temporal worker. This chart does not deploy the worker that runs
-  # them, ghcr.io/mappedsky/seizu-trivy-worker.
+  # service and the Temporal worker. trivyWorker below deploys the worker that runs them.
   trivy:
-    # The task queue the Trivy worker polls. Set the same TRIVY_TASK_QUEUE on it.
+    # The task queue the Trivy worker polls. Set the same one on a worker
+    # that this chart does not deploy.
     taskQueue: seizu-trivy
     # Default time limit for one image. Workflows can override it.
     scanTimeoutSeconds: 900
@@ -1065,6 +1070,126 @@ cartographyWorker:
     runAsGroup: 10001
     runAsNonRoot: true
     runAsUser: 10001
+  resources: {}
+  extraEnv: []
+  extraEnvFrom: []
+  extraVolumeMounts: []
+  extraVolumes: []
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+# Dedicated Trivy Temporal activity worker, which scans container images for the
+# trivy_image_scan workflow activity, from
+# https://github.com/mappedsky/seizu-trivy-worker. It holds registry credentials and
+# receives none of Seizu's. Enable temporalWorker as well, unless another deployment
+# already serves the Seizu workflow task queue. seizu.trivy has the settings on
+# Seizu's side, and the task queue both use.
+trivyWorker:
+  enabled: false
+  # Each replica scans one image at a time. Set seizu.trivy.parallelScans to the same
+  # number.
+  replicaCount: 1
+  image:
+    repository: ghcr.io/mappedsky/seizu-trivy-worker
+    pullPolicy: IfNotPresent
+    # The Trivy version, not Seizu's.
+    tag: 0.77.0.2
+  # An account for this pod alone, for a role that can read your registries and write
+  # reports. The worker unpacks untrusted images, so don't give it Seizu's.
+  serviceAccount:
+    create: true
+    annotations: {}
+    name: ""
+  # Non-secret worker and cloud SDK configuration. Empty values are omitted.
+  config:
+    LOG_LEVEL: INFO
+    # Required. The registries whose images may be scanned, separated by commas: a host,
+    # optionally with the start of a repository name, such as ghcr.io/acme.
+    TRIVY_ALLOWED_REGISTRIES: ""
+    # Required. Where reports go: s3://bucket/prefix, or the path of a volume in
+    # extraVolumeMounts that uid 10001 can write to.
+    TRIVY_RESULTS_LOCATION: ""
+    # The AWS account that must own the bucket. Quote it.
+    TRIVY_RESULTS_S3_BUCKET_OWNER: ""
+    # Where SBOMs are kept, in the same form. Empty keeps them beside the reports.
+    TRIVY_SBOM_LOCATION: ""
+    # What to scan of a multi-platform image when the workflow names no platform.
+    TRIVY_DEFAULT_PLATFORM: ""  # linux/amd64
+    # Larger images and reports are refused, in whole MB or GB. Keep tmpSize about 2 GB
+    # above the image size.
+    TRIVY_MAX_IMAGE_SIZE: ""  # 10GB
+    TRIVY_MAX_REPORT_SIZE: ""  # 100MB
+    # Mirrors of Trivy's databases.
+    TRIVY_DB_REPOSITORY: ""
+    TRIVY_JAVA_DB_REPOSITORY: ""
+    AWS_REGION: ""
+    # A mounted key file, for Google Artifact Registry without workload identity.
+    GOOGLE_APPLICATION_CREDENTIALS: ""
+    # For Azure Container Registry.
+    AZURE_CLIENT_ID: ""
+    AZURE_TENANT_ID: ""
+    # An egress proxy. Put Temporal in NO_PROXY, and allow the proxy in
+    # networkPolicy.extraEgress.
+    HTTPS_PROXY: ""
+    HTTP_PROXY: ""
+    NO_PROXY: ""
+    # A mounted PEM file, for registries whose certificate has a private CA.
+    SSL_CERT_FILE: ""
+  # Registry and S3 credentials, under the names their SDKs use, if the service account
+  # has no role. Only non-empty values are written.
+  secrets:
+    create: true
+    existingSecret: ""
+    annotations: {}
+    data:
+      AWS_ACCESS_KEY_ID: ""
+      AWS_SECRET_ACCESS_KEY: ""
+      AWS_SESSION_TOKEN: ""
+      AZURE_CLIENT_SECRET: ""
+  # An existing Secret of type kubernetes.io/dockerconfigjson, with credentials for
+  # registries that take a username and password.
+  dockerConfigSecret: ""
+  # Trivy's vulnerability databases and the analysis of layers, for each replica.
+  cache:
+    size: 10Gi
+    # Without a volume, each new pod downloads the databases again. Turning this on
+    # makes the worker a StatefulSet. Its size and class can't be changed later without
+    # deleting the StatefulSet, and its volumes stay until you delete them.
+    persistence:
+      enabled: false
+      storageClassName: ""
+  # The limit of /tmp, where the image being scanned is unpacked. A pod that goes over
+  # it is evicted.
+  tmpSize: 12Gi
+  # Limits what the worker can reach, if your cluster's network plugin enforces network
+  # policies: DNS, Temporal, and port 443 of public addresses. A registry can send Trivy
+  # to any host, so this keeps it away from your databases and instance metadata.
+  networkPolicy:
+    enabled: true
+    temporal:
+      # The port of the Temporal pod. Empty uses the one in seizu.temporal.address.
+      port: ""
+      # Network policy peers that are Temporal. Empty allows its port on any address.
+      to: []
+    # More egress rules, such as for a private registry, a VPC endpoint, an egress proxy
+    # or the credential endpoint of EKS Pod Identity (169.254.170.23, port 80).
+    extraEgress: []
+  podAnnotations: {}
+  podLabels: {}
+  podSecurityContext:
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+    runAsGroup: 10001
+    runAsNonRoot: true
+    runAsUser: 10001
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
   resources: {}
   extraEnv: []
   extraEnvFrom: []

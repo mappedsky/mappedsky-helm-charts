@@ -1,0 +1,136 @@
+{{- if (default dict .Values.trivyWorker).enabled }}
+{{- $persistent := .Values.trivyWorker.cache.persistence.enabled }}
+apiVersion: apps/v1
+# A StatefulSet gives each replica a persistent cache of its own: Trivy locks it, so
+# replicas can't share one.
+kind: {{ ternary "StatefulSet" "Deployment" $persistent }}
+metadata:
+  name: {{ include "seizu.trivyWorkerFullname" . }}
+  labels:
+    {{- include "seizu.labels" . | nindent 4 }}
+    app.kubernetes.io/component: trivy-worker
+spec:
+  replicas: {{ .Values.trivyWorker.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "seizu.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: trivy-worker
+  {{- if $persistent }}
+  serviceName: ""
+  podManagementPolicy: Parallel
+  volumeClaimTemplates:
+    - metadata:
+        name: cache
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        {{- with .Values.trivyWorker.cache.persistence.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.trivyWorker.cache.size }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "seizu.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: trivy-worker
+        {{- with .Values.trivyWorker.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/trivy-worker-config: {{ include (print $.Template.BasePath "/trivyworker-configmap.yaml") . | sha256sum }}
+        {{- if .Values.trivyWorker.secrets.create }}
+        checksum/trivy-worker-secret: {{ include (print $.Template.BasePath "/trivyworker-secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.trivyWorker.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "seizu.trivyWorkerServiceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.trivyWorker.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: trivy-worker
+          {{- with .Values.trivyWorker.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "seizu.trivyWorkerImage" . | quote }}
+          imagePullPolicy: {{ .Values.trivyWorker.image.pullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "seizu.trivyWorkerConfigMapName" . }}
+            {{- if or .Values.trivyWorker.secrets.create .Values.trivyWorker.secrets.existingSecret }}
+            - secretRef:
+                name: {{ include "seizu.trivyWorkerSecretName" . }}
+            {{- end }}
+            {{- with .Values.trivyWorker.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.trivyWorker.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.trivyWorker.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: cache
+              mountPath: /var/cache/trivy
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.trivyWorker.dockerConfigSecret }}
+            - name: docker-config
+              mountPath: /etc/trivy/docker
+              readOnly: true
+            {{- end }}
+            {{- with .Values.trivyWorker.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        {{- if not $persistent }}
+        - name: cache
+          emptyDir:
+            sizeLimit: {{ .Values.trivyWorker.cache.size }}
+        {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.trivyWorker.tmpSize }}
+        {{- with .Values.trivyWorker.dockerConfigSecret }}
+        - name: docker-config
+          secret:
+            secretName: {{ . }}
+            items:
+              - key: .dockerconfigjson
+                path: config.json
+        {{- end }}
+        {{- with .Values.trivyWorker.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.trivyWorker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.trivyWorker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.trivyWorker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.trivyWorker.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
