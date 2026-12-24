@@ -219,6 +219,9 @@ seizu:
     contentMaxChars: 20000
   mcp:
     enabled: true
+    # Built-in tool groups to enable. Empty enables all of them; [none] disables them.
+    # Known groups: graph, plugins, reports, roles, sandbox, scheduled_queries,
+    # spaces, toolsets.
     enabledBuiltins: []
     oauthIssuer: ""
     oauthAuthorizationEndpoint: ""
@@ -502,7 +505,8 @@ seizu:
     # at scale -- chat.orchestrator.maxParallel bounds one turn, this bounds
     # every turn at once.
     maxConcurrentActivities: 100
-    # Cap on query result rows forwarded into a workflow.
+    # Default for the query result rows forwarded into a workflow. Keep it no higher
+    # than workflows.queryMaxRows. A run that drops rows ends as completed with errors.
     workflowMaxResultRows: 200
     # Allowlist of workflows the temporal action may start (e.g.
     # [cve_repo_report]). Empty -> all registered workflows.
@@ -516,6 +520,7 @@ seizu:
       - reporting.scheduled_query_modules.sqs
       - reporting.scheduled_query_modules.slack
       - reporting.scheduled_query_modules.statsd
+    # The highest row limit an activity can be saved with, and the default for queries.
     queryMaxRows: 200
     resultMaxBytes: 1000000
     watchPollSeconds: 20
