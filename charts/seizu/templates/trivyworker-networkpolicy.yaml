@@ -1,0 +1,64 @@
+{{- if (default dict .Values.trivyWorker).enabled }}
+{{- with .Values.trivyWorker.networkPolicy }}
+{{- if .enabled }}
+{{- $port := .temporal.port }}
+{{- if not $port }}
+{{- $port = default "7233" (regexFind "[0-9]+$" (regexFind ":[0-9]+$" $.Values.seizu.temporal.address)) }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "seizu.trivyWorkerFullname" $ }}
+  labels:
+    {{- include "seizu.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: trivy-worker
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "seizu.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: trivy-worker
+  # Nothing connects to this worker, so no ingress is allowed.
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    # DNS
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Temporal
+    - ports:
+        - port: {{ int $port }}
+          protocol: TCP
+      {{- with .temporal.to }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    # Registries, their sign-in and layer hosts, Trivy's databases and S3, but no
+    # private or link-local address, which includes instance metadata.
+    - ports:
+        - port: 443
+          protocol: TCP
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10
+    {{- with .extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

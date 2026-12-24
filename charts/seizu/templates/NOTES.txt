@@ -57,6 +57,19 @@ WARNING: seizu.graphSync.enabled=true with temporalWorker.enabled=false. Syncing
 runs on a Temporal Schedule, so nothing is copied into the graph without a worker.
 {{- end }}
 
+{{- if (default dict .Values.trivyWorker).enabled }}
+{{- if not .Values.temporalWorker.enabled }}
+
+WARNING: trivyWorker.enabled=true with temporalWorker.enabled=false. The Temporal
+worker hands out the scans, so none run unless one is deployed alongside this chart.
+{{- end }}
+{{- if ne (int .Values.trivyWorker.replicaCount) (int (default dict .Values.seizu.trivy).parallelScans) }}
+
+NOTE: trivyWorker.replicaCount is {{ .Values.trivyWorker.replicaCount }} and seizu.trivy.parallelScans is {{ (default dict .Values.seizu.trivy).parallelScans }}. Each
+worker scans one image at a time, so set them to the same number.
+{{- end }}
+{{- end }}
+
 {{- if .Values.seizu.chat.enabled }}
 {{- if not .Values.temporalWorker.enabled }}
 

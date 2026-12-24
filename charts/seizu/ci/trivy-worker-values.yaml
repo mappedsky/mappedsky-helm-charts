@@ -1,0 +1,25 @@
+# The Trivy worker with a persistent cache, and reports in S3.
+seizu:
+  neo4j:
+    uri: bolt://neo4j.default.svc.cluster.local:7687
+  reportStore:
+    sqlDatabaseUrl: postgresql://postgres.default.svc.cluster.local:5432/seizu
+  auth:
+    developmentOnlyRequireAuth: false
+  temporal:
+    address: temporal-frontend.temporal.svc.cluster.local:7233
+  trivy:
+    parallelScans: 2
+temporalWorker:
+  enabled: true
+trivyWorker:
+  enabled: true
+  replicaCount: 2
+  config:
+    TRIVY_ALLOWED_REGISTRIES: ghcr.io/acme,docker.io
+    TRIVY_RESULTS_LOCATION: s3://acme-security-reports/trivy
+    TRIVY_RESULTS_S3_BUCKET_OWNER: "012345670123"
+  dockerConfigSecret: registry-credentials
+  cache:
+    persistence:
+      enabled: true

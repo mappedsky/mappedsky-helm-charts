@@ -71,13 +71,15 @@ and a secret whose value begins with a YAML indicator character (`*`, `&`, `!`,
 
 Seizu 7.0.0 removes skillsets: [Agent Plugins](https://github.com/mappedsky/seizu/blob/v7.0.0/docs/root/install/agent-plugins.md) hold every skill. **Read Seizu's [upgrade guide](https://github.com/mappedsky/seizu/blob/v7.0.0/docs/root/install/upgrading.md#700) before you upgrade.** Some checks, such as finding skillset edits that never reached a plugin, are easier while the old release still runs. Seizu applies one data-only PostgreSQL migration (`0023`) at startup.
 
-No chart value is added or removed. Check these in your values file:
+The chart can now deploy the Trivy worker, for [container image scans](#container-image-scans), with `trivyWorker.enabled`. It is off by default. **Don't add it with `--reuse-values`,** which leaves out the new defaults: use `--reset-then-reuse-values`.
+
+No value is removed. Check these in your values file:
 
 - **`seizu.mcp.enabledBuiltins`:** if it lists `skillsets`, replace it with `plugins`. The old name is ignored, so the tools would be missing. The `plugins` group can also install and delete whole packages, so review who holds `plugins:write` and `plugins:delete` first. An empty list needs no change.
 - **`seizu.workflows.queryMaxRows` and `seizu.temporal.workflowMaxResultRows`:** a workflow run that drops rows over its limits now ends as completed with errors. Raise these if your queries return more rows, and see [Rows over the limits](https://github.com/mappedsky/seizu/blob/v7.0.0/docs/root/install/workflows.md#rows-over-the-limits).
 - **`cartographyWorker.image.tag`:** the default is still `0.146.0.1`. If you come from Seizu 6.0.0, see [the 6.1.0 notes](#upgrading-to-seizu-610).
 
-If you scan images with Trivy, also upgrade the Trivy worker, which this chart does not deploy, to `0.77.0.2` for multi-platform images. The older worker keeps working as before. If graph sync's Image scans dataset is enabled, more is copied after the upgrade [without asking again](https://github.com/mappedsky/seizu/blob/v7.0.0/docs/root/install/upgrading.md#what-graph-sync-copies-after-this-upgrade).
+If you already run a Trivy worker, upgrade it to `0.77.0.2` for multi-platform images, or replace it with this chart's. An older worker keeps working as before. If graph sync's Image scans dataset is enabled, more is copied after the upgrade [without asking again](https://github.com/mappedsky/seizu/blob/v7.0.0/docs/root/install/upgrading.md#what-graph-sync-copies-after-this-upgrade).
 
 If your release predates Agent Plugins, upgrade to 6.1.0 (chart `0.10.0`) and start it once first. That release turns skillsets into plugins, and 7.0.0 does not.
 
@@ -286,10 +288,39 @@ The registry supports these cartography 0.146.0 modules: `aibom`, `airbyte`, `an
 
 ## Container image scans
 
-The `trivy_image_scan` workflow activity scans container images with Trivy. Its worker is a separate image, `ghcr.io/mappedsky/seizu-trivy-worker`, which holds the registry credentials. **This chart does not deploy it.** Use version `0.77.0.2` or later for multi-platform images, and set `TRIVY_DEFAULT_PLATFORM` on it to choose which platform is scanned by default. Run it as [Seizu's guide](https://github.com/mappedsky/seizu/blob/master/docs/root/install/trivy-image-scan.md) describes, and point it at the same Temporal address and namespace. Without it, the activity's scans fail and nothing else changes.
+The `trivy_image_scan` workflow activity scans container images with Trivy. The scans run on a worker of their own, which holds the registry credentials and receives none of Seizu's:
 
-- `seizu.trivy.*` sets the task queue, time limits, retries and how often images are scanned again, for the web service and the Temporal worker. `taskQueue` must match the Trivy worker's `TRIVY_TASK_QUEUE`.
-- To load the results into the graph from S3, set `cartographyWorker.config.CARTOGRAPHY_TRIVY_SOURCE` to the location's URL with a trailing slash. For a shared volume, mount it at `/etc/cartography/reports/trivy` with `cartographyWorker.extraVolumes` and `extraVolumeMounts`.
+```yaml
+temporalWorker:
+  enabled: true
+trivyWorker:
+  enabled: true
+  serviceAccount:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/seizu-trivy
+  config:
+    TRIVY_ALLOWED_REGISTRIES: 123456789012.dkr.ecr.us-east-1.amazonaws.com
+    TRIVY_RESULTS_LOCATION: s3://acme-security-reports/trivy
+  cache:
+    persistence:
+      enabled: true
+cartographyWorker:
+  enabled: true
+  config:
+    CARTOGRAPHY_TRIVY_SOURCE: s3://acme-security-reports/trivy/  # with the trailing slash
+```
+
+It defaults to `ghcr.io/mappedsky/seizu-trivy-worker:0.77.0.2`, versioned by Trivy release rather than with Seizu. [Seizu's guide](https://github.com/mappedsky/seizu/blob/v7.0.0/docs/root/install/trivy-image-scan.md) describes the workflow, and [the worker's README](https://github.com/mappedsky/seizu-trivy-worker/blob/v0.77.0.2/README.md) its settings and the permissions it needs.
+
+- **Credentials:** prefer a role for `trivyWorker.serviceAccount`, which is this pod's alone. Otherwise use `trivyWorker.secrets`. For registries that take a username and password, name a `kubernetes.io/dockerconfigjson` Secret in `trivyWorker.dockerConfigSecret`. Give it read access to images only.
+- **Reports on a volume** instead of S3: mount one that several pods can use in `trivyWorker.extraVolumes` and `extraVolumeMounts`, and set `TRIVY_RESULTS_LOCATION` to its path. Mount it read-only at `/etc/cartography/reports/trivy` in the cartography worker with `cartographyWorker.extraVolumes` and `extraVolumeMounts`.
+- **Cache:** without `trivyWorker.cache.persistence.enabled`, each new pod downloads Trivy's databases again. With it, each replica has its own volume. The volumes stay after you uninstall or scale down.
+- **Disk space:** by default a pod can use 12 GiB in `/tmp`, for images up to 10 GB, and 10 GiB of cache. For smaller nodes, lower `config.TRIVY_MAX_IMAGE_SIZE` and `tmpSize` together.
+- **More scans at once:** set `trivyWorker.replicaCount` and `seizu.trivy.parallelScans` to the same number.
+- **Network policy:** `trivyWorker.networkPolicy`, on by default, allows only DNS, Temporal's port, and port 443 of public addresses. **Add what else you need to `extraEgress`:** a registry on a private address or another port, a VPC endpoint, an egress proxy, or the credential endpoint of EKS Pod Identity or GKE workload identity. Your cluster's network plugin must enforce network policies for it to have an effect. Network policies see the pod's port, so set `networkPolicy.temporal.port` if Temporal's Service maps its port to another.
+- `seizu.trivy.*` sets the task queue, time limits, retries and how often images are scanned again, for the web service and the Temporal worker.
+
+If you run the worker outside this chart, leave `trivyWorker.enabled` off, and give it the same Temporal address, namespace and task queue (`seizu.trivy.taskQueue`).
 
 ## Sandbox delegation
 
