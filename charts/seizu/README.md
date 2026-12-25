@@ -286,19 +286,21 @@ The dedicated worker defaults to `ghcr.io/mappedsky/seizu-cartography-worker:0.1
 
 The registry supports these cartography 0.146.0 modules: `aibom`, `airbyte`, `anthropic`, `aws`, `azure`, `baseten`, `bbot`, `bigfix`, `bitbucket`, `circleci`, `cloudflare`, `crowdstrike`, `cve`, `cve_metadata`, `databricks`, `datadog`, `devin`, `digitalocean`, `docker_scout`, `duo`, `fireworks`, `fivetran`, `gcp`, `github`, `gitlab`, `googleworkspace`, `gsuite`, `hex`, `huntress`, `jamf`, `jira`, `jumpcloud`, `kandji`, `keycloak`, `kubernetes`, `langsmith`, `lastpass`, `microsoft`, `miradore`, `modal`, `neon`, `netlify`, `notion`, `oci`, `oci_registry`, `okta`, `onepassword`, `ontology`, `openai`, `opsgenie`, `orca`, `pagerduty`, `pylon`, `railway`, `salesforce`, `scaleway`, `semgrep`, `sentinelone`, `sentra`, `sentry`, `slack`, `snipeit`, `snowflake`, `socketdev`, `spacelift`, `subimage`, `supabase`, `sweet`, `syft`, `tailscale`, `tenable`, `trivy`, `trufflehog`, `ubuntu`, `vercel`, `wiz`, `workday`, `workos`, `zendesk`, `zitadel`, `zizmor`, and `zoom`, plus `create-indexes` and `analysis`. The [plugin's module list](https://github.com/mappedsky/seizu-cartography-worker-plugin/blob/v0.146.0/docs/modules.md) says which variables each one reads.
 
-### Named OCI registries
+### OCI registry allowlist
 
-Set `cartographyWorker.ociRegistries` to offer registry choices in `oci_registry` runs.
+Set `cartographyWorker.ociRegistries` to allow registry hosts in `oci_registry` runs.
 This requires Seizu with Cartography workflow plugin `0.146.0.2` or a compatible release
-and a Cartography worker that supports named profiles. The worker receives the profiles
-and Seizu receives their IDs.
+and a compatible Cartography worker. The workflow query supplies the hosts and repositories.
+The Cartography worker matches those hosts against the profiles and reports warnings for skipped hosts.
 
 ```yaml
 cartographyWorker:
   ociRegistries:
     ghcr:
       url: https://ghcr.io
-      repositories_from_query: true
+    dockerhub:
+      url: https://registry-1.docker.io
+      query_host: docker.io
     internal:
       url: https://registry.example.com
       authenticated: true
@@ -308,12 +310,9 @@ For an authenticated profile, use HTTPS and set the username and password in the
 For `internal`, the keys are `CARTOGRAPHY_OCI_REGISTRY_INTERNAL_USERNAME` and
 `CARTOGRAPHY_OCI_REGISTRY_INTERNAL_PASSWORD`. Profile IDs are uppercased, with hyphens replaced by underscores.
 
-Give each registry host one profile and one inventory source. Provide its full repository scope
-using `repositories`, or set `repositories_from_query: true` and connect a graph query to the
-Cartography activity. If neither is configured, Cartography uses the registry's catalog.
-Include `oci_registry` in any configured module allowlist.
-When enabling profiles, replace existing OCI runs with runs that select a registry. If the profile map
-is empty, the worker still supports `cartographyWorker.config.CARTOGRAPHY_OCI_REGISTRY_URL`.
+Give each registry one profile. The optional `query_host` is the hostname in the query output if it
+differs from the URL host. Include `oci_registry` in any configured module allowlist. When upgrading
+a workflow with a manually configured OCI run, replace that run and connect its activity to the graph query.
 
 ## Container image scans
 
