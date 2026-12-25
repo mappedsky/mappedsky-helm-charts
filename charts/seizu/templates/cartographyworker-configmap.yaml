@@ -12,7 +12,13 @@ data:
   CARTOGRAPHY_TASK_QUEUE: {{ include "seizu.envValue" .Values.seizu.cartography.taskQueue }}
   CARTOGRAPHY_ENABLED_MODULES: {{ join "," .Values.seizu.cartography.enabledModules | quote }}
   CARTOGRAPHY_NEO4J_URI: {{ include "seizu.envValue" (default .Values.seizu.neo4j.uri .Values.cartographyWorker.neo4jUri) }}
+  {{- with .Values.cartographyWorker.ociRegistries }}
+  CARTOGRAPHY_OCI_REGISTRIES: {{ mustToJson . | quote }}
+  {{- end }}
   {{- range $name, $value := .Values.cartographyWorker.config }}
+  {{- if and (eq $name "CARTOGRAPHY_OCI_REGISTRIES") $.Values.cartographyWorker.ociRegistries $value }}
+  {{- fail "Set cartographyWorker.ociRegistries or cartographyWorker.config.CARTOGRAPHY_OCI_REGISTRIES" }}
+  {{- end }}
   {{- if ne (toString $value) "" }}
   {{ $name }}: {{ include "seizu.envValue" $value }}
   {{- end }}

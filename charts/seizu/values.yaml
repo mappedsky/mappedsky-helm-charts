@@ -876,6 +876,11 @@ cartographyWorker:
   serviceAccountName: ""
   # Empty inherits seizu.neo4j.uri.
   neo4jUri: ""
+  # Named OCI registry profiles for the oci_registry module. Each profile has
+  # a url and optional authenticated setting. Set repositories for a fixed
+  # list, or repositories_from_query: true to take the inventory from a query.
+  # For authenticated profiles, put their username and password in the worker Secret.
+  ociRegistries: {}
   # Non-secret worker and upstream SDK configuration. Empty values are omitted.
   # File paths must be supplied through extraVolumes/extraVolumeMounts.
   config:

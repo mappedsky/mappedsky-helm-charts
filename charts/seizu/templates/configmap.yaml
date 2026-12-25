@@ -241,6 +241,24 @@
   TEMPORAL_CHAT_ACTIVITY_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.temporal.chatActivityTimeoutSeconds }}
   CARTOGRAPHY_TASK_QUEUE: {{ include "seizu.envValue" .Values.seizu.cartography.taskQueue }}
   CARTOGRAPHY_ENABLED_MODULES: {{ join "," .Values.seizu.cartography.enabledModules | quote }}
+  {{- with .Values.cartographyWorker.ociRegistries }}
+  {{- $queryRegistries := list }}
+  {{- range $id, $profile := . }}
+  {{- if not (regexMatch "^[a-z0-9][a-z0-9_-]{0,63}$" $id) }}
+  {{- fail (printf "cartographyWorker.ociRegistries has an invalid registry ID %q" $id) }}
+  {{- end }}
+  {{- if $profile.repositories_from_query }}
+  {{- if or (not (kindIs "bool" $profile.repositories_from_query)) (hasKey $profile "repositories") }}
+  {{- fail (printf "cartographyWorker.ociRegistries.%s requires a boolean repositories_from_query and no repositories list when using a query" $id) }}
+  {{- end }}
+  {{- $queryRegistries = append $queryRegistries $id }}
+  {{- end }}
+  {{- end }}
+  CARTOGRAPHY_OCI_REGISTRY_IDS: {{ keys . | sortAlpha | join "," | quote }}
+  {{- with $queryRegistries }}
+  CARTOGRAPHY_OCI_QUERY_REGISTRY_IDS: {{ sortAlpha . | join "," | quote }}
+  {{- end }}
+  {{- end }}
   CARTOGRAPHY_MODULE_TIMEOUT_SECONDS: {{ include "seizu.envValue" .Values.seizu.cartography.moduleTimeoutSeconds }}
   CARTOGRAPHY_MODULE_WAIT_SECONDS: {{ include "seizu.envValue" .Values.seizu.cartography.moduleWaitSeconds }}
   CARTOGRAPHY_SYNC_RETRY_ATTEMPTS: {{ include "seizu.envValue" .Values.seizu.cartography.syncRetryAttempts }}
