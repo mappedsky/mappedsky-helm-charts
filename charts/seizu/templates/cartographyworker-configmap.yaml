@@ -13,6 +13,22 @@ data:
   CARTOGRAPHY_ENABLED_MODULES: {{ join "," .Values.seizu.cartography.enabledModules | quote }}
   CARTOGRAPHY_NEO4J_URI: {{ include "seizu.envValue" (default .Values.seizu.neo4j.uri .Values.cartographyWorker.neo4jUri) }}
   {{- with .Values.cartographyWorker.ociRegistries }}
+  {{- $credentialPrefixes := dict }}
+  {{- range $id, $profile := . }}
+  {{- if not (kindIs "map" $profile) }}
+  {{- fail (printf "cartographyWorker.ociRegistries profile %q must be a map" $id) }}
+  {{- end }}
+  {{- if and (hasKey $profile "authenticated") (not (kindIs "bool" $profile.authenticated)) }}
+  {{- fail (printf "cartographyWorker.ociRegistries profile %q requires a boolean authenticated setting" $id) }}
+  {{- end }}
+  {{- if $profile.authenticated }}
+  {{- $prefix := replace "-" "_" (upper $id) }}
+  {{- if hasKey $credentialPrefixes $prefix }}
+  {{- fail (printf "cartographyWorker.ociRegistries profiles %q and %q share credential prefix CARTOGRAPHY_OCI_REGISTRY_%s" (get $credentialPrefixes $prefix) $id $prefix) }}
+  {{- end }}
+  {{- $_ := set $credentialPrefixes $prefix $id }}
+  {{- end }}
+  {{- end }}
   CARTOGRAPHY_OCI_REGISTRIES: {{ mustToJson . | quote }}
   {{- end }}
   {{- range $name, $value := .Values.cartographyWorker.config }}
