@@ -279,12 +279,37 @@ The dedicated worker defaults to `ghcr.io/mappedsky/seizu-cartography-worker:0.1
 
 - `seizu.cartography.*` configures the task queue, module allowlist, module timeout/wait, and retry count used by the web and Temporal workers.
 - `cartographyWorker.neo4jUri` defaults to `seizu.neo4j.uri`. Neo4j credentials belong in `cartographyWorker.secrets.data.CARTOGRAPHY_NEO4J_USER` and `CARTOGRAPHY_NEO4J_PASSWORD`.
-- `cartographyWorker.config` lists supported non-secret worker variables using their exact environment names, including service addresses, SDK profiles/paths, StatsD, `LOG_LEVEL`, and `CARTOGRAPHY_BIN`. A module's address is only ever set here, never in a workflow, because cartography sends that module's credentials to it. File-valued options can be mounted at the fixed image paths with `cartographyWorker.extraVolumes` and `extraVolumeMounts`.
+- `cartographyWorker.config` lists supported non-secret worker variables using their exact environment names, including service addresses, SDK profiles/paths, StatsD, `LOG_LEVEL`, and `CARTOGRAPHY_BIN`. Operators configure service addresses because Cartography sends the module's credentials there. File-valued options can be mounted at the fixed image paths with `cartographyWorker.extraVolumes` and `extraVolumeMounts`.
 - `cartographyWorker.secrets.data` lists every credential variable the cartography 0.146.0.1 worker reads. For an externally managed Secret, set `cartographyWorker.secrets.create=false` and `cartographyWorker.secrets.existingSecret`; its keys must use the listed `CARTOGRAPHY_*` names.
 - `cartographyWorker.serviceAccountName` names an existing service account for this pod alone. By default all pods share the chart's, so set it if that one carries cloud permissions meant for Seizu.
 - `seizu.cartography.enabledModules` is empty by default, allowing all registered modules. Set it to a reviewed list to enforce the same allowlist in the UI, dispatcher, and credential-bearing worker.
 
 The registry supports these cartography 0.146.0 modules: `aibom`, `airbyte`, `anthropic`, `aws`, `azure`, `baseten`, `bbot`, `bigfix`, `bitbucket`, `circleci`, `cloudflare`, `crowdstrike`, `cve`, `cve_metadata`, `databricks`, `datadog`, `devin`, `digitalocean`, `docker_scout`, `duo`, `fireworks`, `fivetran`, `gcp`, `github`, `gitlab`, `googleworkspace`, `gsuite`, `hex`, `huntress`, `jamf`, `jira`, `jumpcloud`, `kandji`, `keycloak`, `kubernetes`, `langsmith`, `lastpass`, `microsoft`, `miradore`, `modal`, `neon`, `netlify`, `notion`, `oci`, `oci_registry`, `okta`, `onepassword`, `ontology`, `openai`, `opsgenie`, `orca`, `pagerduty`, `pylon`, `railway`, `salesforce`, `scaleway`, `semgrep`, `sentinelone`, `sentra`, `sentry`, `slack`, `snipeit`, `snowflake`, `socketdev`, `spacelift`, `subimage`, `supabase`, `sweet`, `syft`, `tailscale`, `tenable`, `trivy`, `trufflehog`, `ubuntu`, `vercel`, `wiz`, `workday`, `workos`, `zendesk`, `zitadel`, `zizmor`, and `zoom`, plus `create-indexes` and `analysis`. The [plugin's module list](https://github.com/mappedsky/seizu-cartography-worker-plugin/blob/v0.146.0/docs/modules.md) says which variables each one reads.
+
+### OCI registry allowlist
+
+Set `cartographyWorker.ociRegistries` to allow registry hosts in `oci_registry` runs.
+This requires Seizu with Cartography workflow plugin `0.146.0.2` or a compatible release
+and a compatible Cartography worker. The workflow query supplies the hosts and repositories.
+The Cartography worker matches those hosts against the profiles and reports warnings for skipped hosts.
+
+```yaml
+cartographyWorker:
+  ociRegistries:
+    ghcr:
+      url: https://ghcr.io
+    internal:
+      url: https://registry.example.com
+      authenticated: true
+```
+
+For an authenticated profile, use HTTPS and set the username and password in the worker Secret.
+For `internal`, the keys are `CARTOGRAPHY_OCI_REGISTRY_INTERNAL_USERNAME` and
+`CARTOGRAPHY_OCI_REGISTRY_INTERNAL_PASSWORD`. Profile IDs are uppercased, with hyphens replaced by underscores.
+
+Give each registry one profile. The optional `query_host` is the hostname in the query output if it
+differs from the URL host. Include `oci_registry` in any configured module allowlist. When upgrading
+a workflow with a manually configured OCI run, replace that run and connect its activity to the graph query.
 
 ## Container image scans
 
