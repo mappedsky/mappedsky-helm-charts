@@ -298,9 +298,6 @@ cartographyWorker:
   ociRegistries:
     ghcr:
       url: https://ghcr.io
-    dockerhub:
-      url: https://registry-1.docker.io
-      query_host: docker.io
     internal:
       url: https://registry.example.com
       authenticated: true
